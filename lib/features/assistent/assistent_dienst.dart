@@ -14,6 +14,7 @@ import '../statistik/statistik_ueberblick_daten.dart' show wertePlanIstAus;
 import 'assistent_antworten.dart';
 import 'assistent_fragen.dart';
 import 'assistent_historie.dart';
+import 'assistent_pflege.dart';
 
 // ═══════════════════════════════════════════════════════════════════════
 // Assistent: die Daten zu einer Frage laden und die Antwort rechnen.
@@ -65,6 +66,13 @@ final assistentAntwortProvider = FutureProvider.autoDispose
       ),
     AssistentFrage.vorrat => await _vorrat(ref, heute, tage),
     AssistentFrage.planIst => await _planIst(ref, heute, tage),
+    AssistentFrage.artikelLuecken => await _artikelLuecken(ref, heute, tage),
+    AssistentFrage.nichtErfasst => await _nichtErfasst(ref, heute, tage),
+    AssistentFrage.bedarfeUeberfaellig => antwortBedarfeUeberfaellig(
+        await PlanungsvorschlagService(ref.watch(databaseProvider))
+            .ladeOffeneBedarfe(),
+        heute: heute,
+      ),
   };
 });
 
@@ -171,5 +179,43 @@ Future<AssistentAntwort> _tagNochFrei(Ref<Object?> ref, DateTime tag) async {
     vorschlag,
     tag,
     nichtUebergeben: nichtUebergeben,
+  );
+}
+
+/// D1: aktiv ist, wer in den letzten [tage] Tagen eine Karte oder eine
+/// erfasste Produktion hat.
+Future<AssistentAntwort> _artikelLuecken(
+  Ref<Object?> ref,
+  DateTime heute,
+  int tage,
+) async {
+  final daten = await _historie(ref, tage);
+  final bis = tagOhneZeit(heute);
+  final von = tagPlus(bis, -tage);
+  bool imZeitraum(DateTime d) => !d.isBefore(von) && d.isBefore(bis);
+  return antwortArtikelLuecken(
+    daten.artikel,
+    {
+      for (final p in daten.produktionen)
+        if (imZeitraum(p.datum)) p.productId,
+      for (final k in daten.karten)
+        if (imZeitraum(k.datum)) k.productId,
+    },
+    tage: tage,
+  );
+}
+
+/// D2: die Karten der Statistik, ohne Erfassung.
+Future<AssistentAntwort> _nichtErfasst(
+  Ref<Object?> ref,
+  DateTime heute,
+  int tage,
+) async {
+  final daten = await _historie(ref, tage);
+  return antwortNichtErfasst(
+    daten.karten,
+    daten.artikel,
+    heute: heute,
+    tage: tage,
   );
 }

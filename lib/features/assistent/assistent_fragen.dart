@@ -18,7 +18,8 @@ import '../../core/utils/format.dart';
 enum AssistentGruppe {
   auftragsbestand('Auftragsbestand und Lieferung'),
   tag('Einen Tag planen'),
-  historie('Aus der Historie lernen');
+  historie('Aus der Historie lernen'),
+  datenpflege('Datenpflege');
 
   const AssistentGruppe(this.label);
   final String label;
@@ -215,6 +216,65 @@ enum AssistentFrage {
       'dauer',
       'laenger',
     ],
+  ),
+  artikelLuecken(
+    gruppe: AssistentGruppe.datenpflege,
+    titel: 'Bei welchen Artikeln rechnet die Planung falsch?',
+    erklaerung: 'Aktive Artikel mit Lücken in den Stammdaten — ohne '
+        'Prozessschritte, Ausbeute, Zeiten oder Produktgruppe — und was '
+        'daraus für die Planung folgt.',
+    mitTagen: true,
+    tageAuswahl: kAssistentMonateAuswahl,
+    standardTage: kAssistentQuartal,
+    starkeStichworte: ['luecke', 'stammdat'],
+    stichworte: [
+      'luecke',
+      'luecken',
+      'stammdaten',
+      'gepflegt',
+      'eingepflegt',
+      'pflegen',
+      'falsch',
+      'unvollstaendig',
+      'artikeldaten',
+      'prozessschritte',
+    ],
+  ),
+  nichtErfasst(
+    gruppe: AssistentGruppe.datenpflege,
+    titel: 'Welche Produktionen sind noch nicht erfasst?',
+    erklaerung: 'Karten der letzten Tage, deren Produktion weder in der '
+        'Produktionserfassung noch vom Handy eingelesen ist.',
+    mitTagen: true,
+    tageAuswahl: kAssistentRueckblickAuswahl,
+    standardTage: 14,
+    starkeStichworte: ['erfass', 'nachtrag'],
+    stichworte: [
+      'erfasst',
+      'erfassung',
+      'erfassen',
+      'nachtragen',
+      'abgehakt',
+      'vergessen',
+      'eingetragen',
+    ],
+  ),
+  bedarfeUeberfaellig(
+    gruppe: AssistentGruppe.datenpflege,
+    titel: 'Welche Bedarfe sind überfällig?',
+    erklaerung: 'Offene Bedarfe, deren Termin schon vorbei ist — noch '
+        'einplanen, verschieben oder als erledigt markieren.',
+    starkeStichworte: ['ueberfaell', 'bedarf'],
+    stichworte: [
+      'bedarf',
+      'bedarfe',
+      'ueberfaellig',
+      'termin',
+      'verpasst',
+      'vorbei',
+      'liegen',
+      'liegengeblieben',
+    ],
   );
 
   const AssistentFrage({
@@ -280,6 +340,9 @@ const List<int> kAssistentPlanIstAuswahl = [
   kAssistentJahr,
 ];
 
+/// Rückblick auf die letzten Tage: 1, 2 und 4 Wochen.
+const List<int> kAssistentRueckblickAuswahl = [7, 14, 28];
+
 /// So weit reicht ein Zeitraum höchstens.
 const int kAssistentTageMax = 400;
 
@@ -321,6 +384,12 @@ String frageText(AssistentFrage frage, {DateTime? tag, int? tage}) {
         '(Rhythmus der letzten ${zeitraumText(n)})',
     AssistentFrage.planIst => 'Wo wichen Plan und Ist in den letzten '
         '${zeitraumText(n)} am stärksten ab?',
+    AssistentFrage.artikelLuecken =>
+      'Bei welchen aktiven Artikeln (letzte ${zeitraumText(n)}) rechnet '
+          'die Planung falsch?',
+    AssistentFrage.nichtErfasst => 'Welche Produktionen der letzten '
+        '${zeitraumText(n)} sind noch nicht erfasst?',
+    AssistentFrage.bedarfeUeberfaellig => frage.titel,
   };
 }
 

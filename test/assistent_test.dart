@@ -2,18 +2,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:produktion_planer/core/constants/abteilungen.dart';
+import 'package:produktion_planer/core/services/erledigt_service.dart';
 import 'package:produktion_planer/core/services/reihenfolge_regeln.dart';
 import 'package:produktion_planer/features/assistent/assistent_antworten.dart';
 import 'package:produktion_planer/features/assistent/assistent_fragen.dart';
 import 'package:produktion_planer/features/assistent/assistent_historie.dart';
+import 'package:produktion_planer/features/assistent/assistent_pflege.dart';
 import 'package:produktion_planer/features/assistent/assistent_screen.dart';
+import 'package:produktion_planer/features/articles/artikel_luecken.dart';
 import 'package:produktion_planer/features/auftragsbestand/auftragsbestand_ansicht.dart';
 import 'package:produktion_planer/features/auftragsbestand/lieferfaehigkeit.dart';
 import 'package:produktion_planer/features/bedarf/bedarf_screen.dart'
     show heuteProvider;
 import 'package:produktion_planer/features/board/board_providers.dart';
+import 'package:produktion_planer/features/planung/planungsvorschlag_service.dart'
+    show OffenerBedarf;
 import 'package:produktion_planer/features/statistik/statistik_daten.dart'
-    show ErfassteProduktion, StatistikArtikel;
+    show ErfassteProduktion, PlanKarte, StatistikArtikel;
 import 'package:produktion_planer/features/statistik/statistik_ueberblick_daten.dart'
     show Ampel, PlanIstAuswertung, PlanIstPaar;
 
@@ -98,6 +103,9 @@ void main() {
       expect(erste('Ist Mittwoch überbucht?'), AssistentFrage.tagAuslastung);
       expect(erste('Reihenfolge Donnerstag'), AssistentFrage.tagPlanen);
       expect(erste('wurde was storniert?'), AssistentFrage.planungPruefen);
+      expect(erste('Was ist noch nicht erfasst?'), AssistentFrage.nichtErfasst);
+      expect(erste('überfällige Bedarfe'), AssistentFrage.bedarfeUeberfaellig);
+      expect(erste('Lücken in den Stammdaten'), AssistentFrage.artikelLuecken);
       expect(erste('Wo weicht der Plan ab?'), AssistentFrage.planIst);
       expect(
         erste('welche Artikel laufen regelmäßig'),
@@ -389,6 +397,111 @@ void main() {
       expect(a.tabelle!.zeilen, hasLength(2));
       expect(a.hinweise.first, contains('Wiederholt daneben: 9101'));
       expect(a.hinweise.first, contains('2×'));
+    });
+  });
+
+  group('Datenpflege', () {
+    test('Lücken: nur aktive Artikel, je Lücke ein Weg', () {
+      final a = antwortArtikelLuecken(
+        const {
+          'p1': StatistikArtikel(
+            id: 'p1',
+            artikelnummer: '9101',
+            bezeichnung: 'Testbraten',
+            luecken: {ArtikelLuecke.ohneAusbeute, ArtikelLuecke.ohneSchritte},
+          ),
+          'p2': StatistikArtikel(
+            id: 'p2',
+            artikelnummer: '9102',
+            bezeichnung: 'Testwurst',
+          ),
+          'p3': StatistikArtikel(
+            id: 'p3',
+            artikelnummer: '9103',
+            bezeichnung: 'Testschinken',
+            luecken: {ArtikelLuecke.ohneProduktgruppe},
+          ),
+        },
+        {'p1', 'p2'},
+        tage: kAssistentQuartal,
+      );
+      expect(a.kernsatz, startsWith('1 von 2 aktiven Artikeln hat Lücken'));
+      expect(a.ampel, Ampel.kritisch);
+      expect(
+        a.tabelle!.zeilen.single,
+        ['9101', 'Testbraten', 'Ohne Prozessschritte, Ohne Ausbeute'],
+      );
+      expect(
+        [for (final x in a.aktionen) x.query['luecke']],
+        ['ohneSchritte', 'ohneAusbeute'],
+      );
+    });
+
+    test('nicht erfasst: Wurzeln der letzten Tage ohne Erfassung', () {
+      PlanKarte k(int tag, {Erledigt? erledigt, bool wurzel = true}) =>
+          PlanKarte(
+            productId: 'p1',
+            abteilung: Abteilung.bratstrasse,
+            datum: DateTime(2026, 11, tag),
+            erledigt: erledigt,
+            mengeKg: 300,
+            wurzel: wurzel,
+          );
+      final a = antwortNichtErfasst(
+        [
+          k(1),
+          k(25),
+          k(26, erledigt: Erledigt.abgehakt),
+          k(27, erledigt: Erledigt.erfasst),
+          k(27, wurzel: false),
+          k(30),
+        ],
+        const {
+          'p1': StatistikArtikel(
+            id: 'p1',
+            artikelnummer: '9101',
+            bezeichnung: 'Testbraten',
+          ),
+        },
+        heute: montag,
+        tage: 14,
+      );
+      expect(
+        a.kernsatz,
+        '2 Produktionen der letzten 14 Tage sind nicht erfasst — 1 davon '
+        'abgehakt.',
+      );
+      final z = a.tabelle!.zeilen;
+      expect([for (final r in z) r[4]], ['offen', 'abgehakt, nicht erfasst']);
+    });
+
+    test('überfällige Bedarfe: Termin vor heute, der älteste zuerst', () {
+      OffenerBedarf b(String id, DateTime? termin, double kg) => OffenerBedarf(
+            bedarfId: id,
+            productId: 'p1',
+            artikelnummer: '9101',
+            bezeichnung: 'Testbraten',
+            offenKg: kg,
+            quelle: 'sonstiges',
+            prioritaet: 0,
+            termin: termin,
+          );
+      final a = antwortBedarfeUeberfaellig(
+        [
+          b('b1', DateTime(2026, 12, 3), 50),
+          b('b2', DateTime(2026, 11, 20), 100),
+          b('b3', null, 70),
+          b('b4', DateTime(2026, 11, 27), 20),
+        ],
+        heute: montag,
+      );
+      expect(a.kernsatz, '2 Bedarfe sind überfällig — zusammen 120 kg offen.');
+      expect(a.tabelle!.zeilen.first.first, 'Fr 20.11.');
+      expect(a.aktionen.single.query, {'reiter': 'bedarf'});
+      expect(
+        antwortBedarfeUeberfaellig(const [], heute: montag).kernsatz,
+        contains('keine offenen Bedarfe'),
+      );
     });
   });
 

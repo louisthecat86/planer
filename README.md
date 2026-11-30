@@ -277,6 +277,11 @@ Knöpfe führen zu der Seite, auf der man handelt.
   Auftragsbestand nicht so lange reicht; nicht, was schon eingeplant ist
   oder kürzer hält als der Rhythmus. Wo weichen Plan und Ist ab (Rohware
   ±10 %, Dauer ±20 %), und welche Artikel liegen wiederholt daneben?
+- **Datenpflege:** Bei welchen aktiven Artikeln rechnet die Planung
+  falsch (Lücken wie in Statistik und Artikelliste, je Lücke ein Knopf zur
+  gefilterten Liste)? Welche Produktionen der letzten Tage sind nicht
+  erfasst (abgehakt zählt als nicht erfasst)? Welche Bedarfe sind
+  überfällig?
 
 Das Suchfeld erkennt die Frage an Stichworten und liest Tag und Zeitraum
 mit heraus: „Was geht am Freitag noch?" wählt die Frage nach dem freien
