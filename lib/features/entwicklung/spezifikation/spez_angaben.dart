@@ -335,19 +335,19 @@ class SpezAngaben {
 const Set<String> kNieAlsSpur = {'sulfit'};
 
 /// Die Allergene, die als Spur stehen: was der Betrieb verarbeitet
-/// ([betrieb]) und was am Produkt zusätzlich eingetragen ist ([eigene]) —
-/// ohne das, was enthalten ist, und ohne [kNieAlsSpur]. In der Reihenfolge
-/// der Allergenliste.
+/// ([betrieb]) — ohne das, was enthalten ist, und ohne [kNieAlsSpur]. In
+/// der Reihenfolge der Allergenliste. Spuren, die früher am einzelnen
+/// Produkt gewählt wurden, zählen nicht mehr: Es gilt nur die Liste des
+/// Betriebs.
 List<String> wirksameSpuren({
   required Set<String> betrieb,
-  Set<String> eigene = const {},
   required Iterable<String> enthalten,
 }) {
   final drin = enthalten.toSet();
   return [
     for (final m in kAllergene)
       if (m.dbValue != kAllergenKeine &&
-          (betrieb.contains(m.dbValue) || eigene.contains(m.dbValue)) &&
+          betrieb.contains(m.dbValue) &&
           !drin.contains(m.dbValue) &&
           !kNieAlsSpur.contains(m.dbValue))
         m.dbValue,

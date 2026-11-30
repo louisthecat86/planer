@@ -717,8 +717,8 @@ void main() {
       final v1 = (await rezepte.neuesteVersion(a.rezeptur))!;
       await rezepte.positionHinzufuegen(v1.id, zutatId: a.fleisch, mengeKg: 9);
       await rezepte.positionHinzufuegen(v1.id, zutatId: a.senf, mengeKg: 1);
-      // Keine Spuren aus dem Betrieb — nur die am Produkt (Sellerie).
-      await speichereBetriebsSpuren(db, const {});
+      // Es zählt nur die Liste des Betriebs — Sellerie am Produkt nicht.
+      await speichereBetriebsSpuren(db, const {'senf', 'eier'});
 
       final container = ProviderContainer(
         overrides: [databaseProvider.overrideWithValue(db)],
@@ -732,7 +732,8 @@ void main() {
       expect(e.stand, 'Frikadelle · Stand 1 · Entwurf');
       expect(e.zutatenliste, contains('SENF'));
       expect(e.allergene, ['Senf']);
-      expect(e.spuren, ['Sellerie']);
+      // Senf ist enthalten — keine Spur.
+      expect(e.spuren, ['Eier']);
       expect(e.lagerung, 'gekühlt');
 
       await rezepte.versionAbschliessen(v1.id);

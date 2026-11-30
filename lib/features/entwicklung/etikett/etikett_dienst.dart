@@ -33,7 +33,7 @@ final etikettProvider =
     return etikettAus(
       bezeichnung: r?.name ?? '',
       ergebnis: ergebnis,
-      angaben: angaben.kopie(spuren: {...betrieb, ...angaben.spuren}),
+      angaben: angaben.kopie(spuren: betrieb),
       sensorik: Sensorik.aus(projekt?.sensorik),
       stand: [
         if (r != null) r.name,

@@ -7,15 +7,13 @@ import 'helpers/test_db.dart';
 /// Tests für die Spuren aus dem Betrieb: eine Liste für alle Produkte,
 /// ohne Enthaltenes, nie Sulfit, ab Werk die acht üblichen.
 void main() {
-  test('wirksame Spuren: Betrieb plus Produkt, ohne Enthaltenes und Sulfit',
-      () {
+  test('wirksame Spuren: nur der Betrieb, ohne Enthaltenes und Sulfit', () {
     expect(
       wirksameSpuren(
         betrieb: {'gluten', 'eier', 'soja', 'senf', 'sulfit'},
-        eigene: {'sellerie'},
         enthalten: ['gluten', 'eier'],
       ),
-      ['soja', 'sellerie', 'senf'],
+      ['soja', 'senf'],
     );
     expect(wirksameSpuren(betrieb: {}, enthalten: const []), isEmpty);
   });

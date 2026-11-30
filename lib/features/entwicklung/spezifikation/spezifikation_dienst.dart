@@ -380,14 +380,11 @@ class SpezifikationDienst {
               ..where((p) => p.id.equals(artikelId))
               ..where((p) => p.deletedAt.isNull()))
             .getSingleOrNull();
-    // Die Spuren des Betriebs gelten für jedes Produkt — dazu, was am
-    // Produkt selbst steht (aus der Zeit, als sie je Produkt gewählt
-    // wurden).
+    // Die Spuren des Betriebs gelten für jedes Produkt — nur sie. Was
+    // früher am Produkt selbst gewählt wurde, zählt nicht mehr.
     final gespeichert = SpezAngaben.aus(projekt.spezifikation);
     final betrieb = await ladeBetriebsSpuren(_db);
-    final angaben = gespeichert.kopie(
-      spuren: {...betrieb, ...gespeichert.spuren},
-    );
+    final angaben = gespeichert.kopie(spuren: betrieb);
     final eigene = angaben.bezeichnung.trim();
     final nummer = artikel?.artikelnummer ?? projekt.artikelnummer;
     return SpezifikationsQuelle(

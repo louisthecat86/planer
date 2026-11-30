@@ -638,7 +638,8 @@ eigenen Passwort gesperrt; seine Daten liegen in eigenen Tabellen
   „Produkt", „Im Betrieb verarbeitet", gespeichert unter
   `entwicklung.betrieb_spuren`); Sulfit ist nie eine Spur. Ab Werk sind
   Gluten, Eier, Soja, Milch, Schalenfrüchte, Sellerie, Senf und Sesam
-  gesetzt — am einzelnen Produkt muss nichts angehakt werden. Etikett und
+  gesetzt — am einzelnen Produkt muss nichts angehakt werden. Spuren,
+  die früher je Produkt gewählt wurden, zählen nicht mehr. Etikett und
   Projektbericht nennen dieselben Spuren.
 - **Projektbericht** (PDF, oben unter „Erstellen"): die Projektakte zum
   Nachschlagen — für ein laufendes wie für ein abgeschlossenes Projekt.

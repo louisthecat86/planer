@@ -1899,7 +1899,6 @@ List<pw.Widget> _kapitelRezeptur(_Satz s, _Kapitel k) {
   final beffe = e.je100g.beffe;
   final spuren = wirksameSpuren(
     betrieb: b.betriebsSpuren,
-    eigene: SpezAngaben.aus(s.p.spezifikation).spuren,
     enthalten: e.allergene.keys,
   );
   final verlustArt = Verlustart.aus(v.verlustArt);
@@ -2441,7 +2440,6 @@ List<pw.Widget> _kapitelProdukt(_Satz s, _Kapitel k) {
             'Spuren möglich',
             switch (wirksameSpuren(
               betrieb: s.b.betriebsSpuren,
-              eigene: spez.spuren,
               enthalten: s.b.ergebnis?.allergene.keys ?? const [],
             )) {
               final x when x.isEmpty => '',

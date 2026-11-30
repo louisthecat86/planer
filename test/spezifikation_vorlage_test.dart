@@ -981,8 +981,9 @@ void main() {
       );
       await dienst.kuerzelSpeichern(' TE ');
       expect(await dienst.kuerzel(), 'TE');
-      // Keine Spuren aus dem Betrieb — nur die am Produkt (Senf).
-      await speichereBetriebsSpuren(db, const {});
+      // Spuren nur aus dem Betrieb (Senf) — am Produkt steht dasselbe,
+      // es zählt aber nur die Liste des Betriebs.
+      await speichereBetriebsSpuren(db, const {'senf'});
 
       final e = await dienst.erstellen(
         projekt: (await projekte.projekt(id))!,

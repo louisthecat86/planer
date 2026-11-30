@@ -358,11 +358,7 @@ class _ProjektProduktState extends ConsumerState<ProjektProdukt>
             onFertig: (t) => _angabenSpeichern(_angaben.kopie(hinweise: t)),
           ),
           const SizedBox(height: 14),
-          _BetriebsSpuren(
-            eigene: a.spuren,
-            onEigeneWeg: () =>
-                _angabenSpeichern(_angaben.kopie(spuren: const {})),
-          ),
+          const _BetriebsSpuren(),
         ],
       ),
     );
@@ -459,12 +455,7 @@ class _ProjektProduktState extends ConsumerState<ProjektProdukt>
 /// „nein" mit Kreuz bei „Spuren", Sulfit nie. Was ein Produkt enthält,
 /// kommt aus den Zutaten der Rezeptur.
 class _BetriebsSpuren extends ConsumerWidget {
-  const _BetriebsSpuren({required this.eigene, required this.onEigeneWeg});
-
-  /// Spuren, die früher am Produkt selbst gewählt wurden — sie gelten
-  /// weiter, bis man sie entfernt.
-  final Set<String> eigene;
-  final VoidCallback onEigeneWeg;
+  const _BetriebsSpuren();
 
   Future<void> _umschalten(WidgetRef ref, Set<String> alt, String x) async {
     final neu = {...alt};
@@ -480,10 +471,6 @@ class _BetriebsSpuren extends ConsumerWidget {
     final theme = Theme.of(context);
     final grau = theme.colorScheme.onSurfaceVariant;
     final betrieb = ref.watch(betriebsSpurenProvider).valueOrNull;
-    final eigeneExtra = {
-      for (final x in eigene)
-        if (!(betrieb?.contains(x) ?? false)) x,
-    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -518,24 +505,6 @@ class _BetriebsSpuren extends ConsumerWidget {
           'Freigabe an den Artikel.',
           style: theme.textTheme.bodySmall?.copyWith(color: grau),
         ),
-        if (eigeneExtra.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Nur an diesem Produkt zusätzlich: '
-                  '${[for (final x in eigeneExtra) allergenName(x, SpezSprache.de)].join(', ')}',
-                  style: theme.textTheme.bodySmall,
-                ),
-              ),
-              TextButton(
-                onPressed: onEigeneWeg,
-                child: const Text('Entfernen'),
-              ),
-            ],
-          ),
-        ],
       ],
     );
   }
