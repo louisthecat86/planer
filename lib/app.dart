@@ -15,6 +15,7 @@ import 'features/articles/article_detail_screen.dart';
 import 'features/articles/article_list_screen.dart';
 import 'features/articles/artikel_luecken.dart';
 import 'features/articles/produktgruppen.dart';
+import 'features/assistent/assistent_screen.dart';
 import 'features/auftragsbestand/aenderungen_screen.dart';
 import 'features/auftragsbestand/auftragsbestand_screen.dart';
 import 'features/navision/navision_import_screen.dart';
@@ -216,6 +217,15 @@ final routerProvider = Provider<GoRouter>((ref) {
                 reiter: state.uri.queryParameters['reiter'],
                 thema: state.uri.queryParameters['thema'],
               ),
+            ),
+          ),
+          // Assistent: feste Fragen an die Daten des Planers, je mit einer
+          // Rechnung und einer Antwort in Sätzen. Ändert nichts.
+          GoRoute(
+            path: '/assistent',
+            name: 'assistent',
+            pageBuilder: (context, state) => const NoTransitionPage(
+              child: AssistentScreen(),
             ),
           ),
           // Produktentwicklung: Übersicht, Projekte, Kunden, Rezepturen,

@@ -1,0 +1,277 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:produktion_planer/core/constants/abteilungen.dart';
+import 'package:produktion_planer/core/services/reihenfolge_regeln.dart';
+import 'package:produktion_planer/features/assistent/assistent_antworten.dart';
+import 'package:produktion_planer/features/assistent/assistent_fragen.dart';
+import 'package:produktion_planer/features/assistent/assistent_screen.dart';
+import 'package:produktion_planer/features/auftragsbestand/auftragsbestand_ansicht.dart';
+import 'package:produktion_planer/features/auftragsbestand/lieferfaehigkeit.dart';
+import 'package:produktion_planer/features/bedarf/bedarf_screen.dart'
+    show heuteProvider;
+import 'package:produktion_planer/features/board/board_providers.dart';
+import 'package:produktion_planer/features/statistik/statistik_ueberblick_daten.dart'
+    show Ampel;
+
+/// Tests für den Assistenten: Fragen erkennen, Tag und Zeitraum aus dem
+/// Text lesen, Antworten aus fertigen Daten. Alle Artikel erfunden.
+void main() {
+  // Montag, 30.11.2026.
+  final montag = DateTime(2026, 11, 30);
+
+  group('Tag und Zeitraum aus dem Text', () {
+    test('Wochentage, heute, morgen, Datum', () {
+      expect(
+        tagAusText('Was geht am Freitag noch?', montag),
+        DateTime(2026, 12, 4),
+      );
+      // Der Wochentag von heute ist heute.
+      expect(tagAusText('montag', montag), montag);
+      expect(
+        tagAusText('Freitag nächste Woche', montag),
+        DateTime(2026, 12, 11),
+      );
+      expect(tagAusText('und morgen?', montag), DateTime(2026, 12, 1));
+      expect(tagAusText('übermorgen', montag), DateTime(2026, 12, 2));
+      expect(tagAusText('heute', montag), montag);
+      expect(tagAusText('am 4.12.', montag), DateTime(2026, 12, 4));
+      expect(tagAusText('am 07.01.2027', montag), DateTime(2027, 1, 7));
+      // Ohne Jahr und schon vorbei: nächstes Jahr.
+      expect(tagAusText('am 2.3.', montag), DateTime(2027, 3, 2));
+      expect(tagAusText('Lieferfähigkeit', montag), isNull);
+    });
+
+    test('Zeitraum in Tagen', () {
+      expect(tageAusText('die nächsten 10 Tage'), 10);
+      expect(tageAusText('2 Wochen'), 14);
+      expect(tageAusText('diese Woche'), kAssistentStandardTage);
+      expect(tageAusText('500 Tage'), 60);
+      expect(tageAusText('Freitag'), isNull);
+    });
+
+    test('Arbeitstage', () {
+      final samstag = DateTime(2026, 12, 5);
+      expect(naechsterArbeitstag(samstag), DateTime(2026, 12, 7));
+      expect(naechsterArbeitstag(montag), DateTime(2026, 12, 1));
+      expect(naechsterArbeitstag(montag, mitHeute: true), montag);
+      final tage = arbeitstageAb(DateTime(2026, 12, 3));
+      expect(tage, hasLength(6));
+      expect(tage.first, DateTime(2026, 12, 3));
+      // Über das Wochenende.
+      expect(tage[2], DateTime(2026, 12, 7));
+    });
+  });
+
+  group('Fragen erkennen', () {
+    test('ein Tag zieht die Fragen zu einem Tag vor', () {
+      final t = erkenneFragen(
+        'Was kann ich am Freitag noch produzieren?',
+        heute: montag,
+      );
+      expect(t.first.frage, AssistentFrage.tagNochFrei);
+      expect(t.first.anfrage.tag, DateTime(2026, 12, 4));
+    });
+
+    test('Stichworte führen zur Frage, Umlaute egal', () {
+      AssistentFrage? erste(String text) =>
+          erkenneFragen(text, heute: montag).firstOrNull?.frage;
+      expect(
+        erste('Wie ist die Lieferfähigkeit?'),
+        AssistentFrage.lieferfaehigkeit,
+      );
+      expect(
+        erste('was fehlt in den nächsten 14 Tagen'),
+        AssistentFrage.ungedeckt,
+      );
+      expect(erste('Ist Mittwoch überbucht?'), AssistentFrage.tagAuslastung);
+      expect(erste('Reihenfolge Donnerstag'), AssistentFrage.tagPlanen);
+      expect(erste('wurde was storniert?'), AssistentFrage.planungPruefen);
+      expect(erkenneFragen('Bratwurst', heute: montag), isEmpty);
+      expect(erkenneFragen('   ', heute: montag), isEmpty);
+    });
+
+    test('Zeitraum kommt mit, Tag nur bei Fragen zu einem Tag', () {
+      final t = erkenneFragen('was fehlt in 14 Tagen', heute: montag).first;
+      expect(t.anfrage.tage, 14);
+      expect(t.anfrage.tag, isNull);
+    });
+
+    test('Fragetext mit Tag und Zeitraum', () {
+      expect(
+        frageText(AssistentFrage.tagNochFrei, tag: DateTime(2026, 12, 4)),
+        contains('04.12.'),
+      );
+      expect(
+        frageText(AssistentFrage.ungedeckt, tage: 3),
+        'Was ist in den nächsten 3 Tagen nicht gedeckt?',
+      );
+      // Jede Frage hat Stichworte ohne Umlaute.
+      for (final f in AssistentFrage.values) {
+        expect(f.stichworte, isNotEmpty);
+        for (final s in f.stichworte) {
+          expect(normalisiere(s), s, reason: '${f.name}: $s');
+        }
+      }
+    });
+  });
+
+  group('Antworten', () {
+    test('ohne Auftragsbestand: der Weg zum Einlesen', () {
+      const leer = AuftragsbestandAnsicht(zeilen: []);
+      for (final a in [
+        antwortUngedeckt(leer, heute: montag, tage: 7),
+        antwortPlanungPruefen(leer),
+        antwortLieferfaehigkeit(const Lieferfaehigkeit.leer()),
+      ]) {
+        expect(a.kernsatz, contains('kein Auftragsbestand'));
+        expect(a.aktionen.single.route, 'auftragsbestand');
+      }
+    });
+
+    test('Lieferfähigkeit: Anteil, gefährdete Tage, alter Bericht', () {
+      final l = Lieferfaehigkeit(
+        von: montag,
+        bisExkl: DateTime(2026, 12, 7),
+        auftragKg: 1000,
+        gedecktKg: 900,
+        fehltKg: 60,
+        zuSpaetKg: 40,
+        versandtage: 12,
+        gefaehrdet: [
+          GefaehrdeterVersand(
+            artikelnummer: '9101',
+            bezeichnung: 'Testbraten',
+            tag: DateTime(2026, 12, 2),
+            fehltKg: 60,
+            zuSpaetKg: 0,
+          ),
+        ],
+        berichtTag: DateTime(2026, 11, 23),
+        heute: montag,
+      );
+      final a = antwortLieferfaehigkeit(l);
+      expect(a.kernsatz, contains('90,0 %'));
+      expect(a.kernsatz, contains('1 von 12'));
+      expect(a.tabelle!.zeilen.single[1], '9101');
+      // Sieben Tage alt: Hinweis zum Einlesen, Ampel grau.
+      expect(a.hinweise.single, contains('7 Tage alt'));
+      expect(a.ampel, Ampel.neutral);
+    });
+
+    BoardTask karte(String id, String produkt, int sortierung) => BoardTask(
+          id: id,
+          productId: produkt,
+          productName: 'Test $produkt',
+          artikelnummer: produkt,
+          abteilung: Abteilung.bratstrasse,
+          datum: montag,
+          startZeit: null,
+          dauerMinuten: 200,
+          mengeKg: 300,
+          sortierung: sortierung,
+          status: 'geplant',
+          mitgliederIds: [id],
+          spurId: 'brat',
+        );
+
+    DayBoard board(List<BoardTask> karten, {double kapazitaet = 480}) =>
+        DayBoard(
+          tag: montag,
+          lanes: [
+            DayLane(
+              spur: BoardSpur(
+                abteilung: Abteilung.bratstrasse,
+                kapazitaetMinuten: kapazitaet,
+              ),
+              tasks: karten,
+              kapazitaetMinuten: kapazitaet,
+            ),
+          ],
+        );
+
+    // 9201 mit Allergenen vor 9202 ohne — dazwischen muss gereinigt werden.
+    const regeln = {
+      '9201': ArtikelRegel(allergenRang: 2),
+      '9202': ArtikelRegel(),
+    };
+
+    test('Tag planen: Reihenfolge nach den Regeln, Reinigung', () {
+      final a = antwortTagPlanen(
+        board([karte('a', '9201', 0), karte('b', '9202', 1)]),
+        regeln,
+      );
+      expect(a.kernsatz, contains('umgestellt'));
+      expect(a.kernsatz, contains('1×'));
+      expect(a.ampel, Ampel.kritisch);
+      final z = a.tabelle!.zeilen;
+      expect(z, hasLength(2));
+      expect(z[0][2], startsWith('9201'));
+      expect(z[0][3], startsWith('9202'));
+      expect(z[1][4], contains('gereinigt'));
+
+      // In der richtigen Reihenfolge: nichts umzustellen.
+      final gut = antwortTagPlanen(
+        board([karte('b', '9202', 0), karte('a', '9201', 1)]),
+        regeln,
+      );
+      expect(gut.kernsatz, contains('passt'));
+      expect(gut.ampel, Ampel.gut);
+
+      expect(
+        antwortTagPlanen(board(const []), regeln).kernsatz,
+        contains('noch nichts geplant'),
+      );
+    });
+
+    test('Auslastung: überbucht und Reinigung', () {
+      final a = antwortTagAuslastung(
+        board([karte('a', '9201', 0), karte('b', '9202', 1)], kapazitaet: 300),
+        regeln,
+      );
+      expect(a.ampel, Ampel.kritisch);
+      expect(a.kernsatz, contains('überbucht'));
+      final zeile = a.tabelle!.zeilen.single;
+      expect(zeile[1], '2');
+      expect(zeile[5], contains('überbucht um'));
+      expect(zeile[6], '1× reinigen');
+
+      final ruhig = antwortTagAuslastung(
+        board([karte('b', '9202', 0)]),
+        regeln,
+      );
+      expect(ruhig.ampel, Ampel.gut);
+      expect(ruhig.tabelle!.zeilen.single[5], contains('frei'));
+    });
+  });
+
+  testWidgets('Seite: alle Fragen, die Suche schlägt die passende vor',
+      (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [heuteProvider.overrideWithValue(montag)],
+        child: const MaterialApp(home: AssistentScreen()),
+      ),
+    );
+    for (final f in AssistentFrage.values) {
+      expect(
+        find.byKey(ValueKey('assistent-frage-${f.name}')),
+        findsOneWidget,
+      );
+    }
+    expect(find.textContaining('Links eine Frage wählen'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('assistent-suche')),
+      'Was geht am Freitag noch?',
+    );
+    await tester.pump();
+    expect(
+      find.text('Was kann ich am Fr 04.12. noch produzieren?'),
+      findsOneWidget,
+    );
+  });
+}

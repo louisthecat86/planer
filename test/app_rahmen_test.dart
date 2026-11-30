@@ -57,6 +57,8 @@ void main() {
     expect(find.text('PLANEN'), findsOneWidget);
     expect(find.text('ENTWICKELN'), findsOneWidget);
     expect(find.text('Produktentwicklung'), findsOneWidget);
+    expect(find.text('Assistent'), findsOneWidget);
+    expect(find.text('FRAGEN'), findsOneWidget);
     expect(gewicht(tester, 'Planungsboard'), FontWeight.w600);
     expect(gewicht(tester, 'Planungsvorschlag'), FontWeight.w400);
     // Bedarf und Wochen-Historie sind Reiter, keine eigenen Punkte mehr.

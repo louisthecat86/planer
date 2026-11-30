@@ -104,10 +104,13 @@ void main() {
       expect(ziele[2].titel, 'Planungsvorschlag');
       expect(ziele[3].titel, 'Planungsboard');
       expect(ziele[3].kuerzel, 'Strg+4');
-      // Neun Bereiche — Einstellungen als letzter mit Strg+9.
-      expect(ziele, hasLength(9));
+      // Zehn Bereiche — der Assistent als neunter mit Strg+9, die
+      // Einstellungen zuletzt ohne Kürzel.
+      expect(ziele, hasLength(10));
+      expect(ziele[8].titel, 'Assistent');
       expect(ziele[8].kuerzel, 'Strg+9');
       expect(ziele.last.titel, 'Einstellungen');
+      expect(ziele.last.kuerzel, isNull);
       // Jeder Bereich hat eine Route — und keine doppelt.
       expect(ziele.every((z) => z.route != null), isTrue);
       expect({for (final z in ziele) z.route}, hasLength(ziele.length));

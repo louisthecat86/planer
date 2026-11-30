@@ -254,6 +254,29 @@ kürzestem und längstem Wert. Beim letzten Artikel des Tages steht die
 Anlage so lange, bevor gereinigt werden kann — die Grundlage, um diesen
 Leerlauf später in der Planung einzurechnen.
 
+## Assistent
+
+Der Punkt „Assistent" ganz unten in der Leiste beantwortet feste Fragen an
+die Daten des Planers — ohne KI, ohne Internet, ohne Schlüssel. Zu jeder
+Frage gehört eine Rechnung mit denselben Bausteinen, die auch die Seiten
+benutzen; die Antwort steht als Satz, darunter eine Tabelle und „So
+gerechnet", damit jede Zahl nachprüfbar ist. Der Assistent ändert nichts:
+Knöpfe führen zu der Seite, auf der man handelt.
+
+- **Auftragsbestand und Lieferung:** Was ist in den nächsten Tagen nicht
+  gedeckt? Wie ist die Lieferfähigkeit? Passt die Planung noch zum
+  Auftragsbestand?
+- **Einen Tag planen:** Was kann ich an einem Tag noch produzieren (der
+  Planungsvorschlag für genau diesen Tag)? Wie plane ich ihn am besten
+  (Reihenfolge nach den Regeln je Anlage)? Ist er überbucht, und wo hakt
+  es?
+
+Das Suchfeld erkennt die Frage an Stichworten und liest Tag und Zeitraum
+mit heraus: „Was geht am Freitag noch?" wählt die Frage nach dem freien
+Platz für den nächsten Freitag, „was fehlt in 14 Tagen" die Fehlmengen
+der nächsten 14 Tage (`lib/features/assistent/`). Weitere Fragen kommen
+dazu, wo sich im Betrieb zeigt, dass eine fehlt.
+
 ## Drucken
 
 Jeder Druck öffnet dasselbe **Druckfenster**: links, was und wie gedruckt

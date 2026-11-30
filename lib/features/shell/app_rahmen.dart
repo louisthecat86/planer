@@ -173,6 +173,19 @@ const List<(String?, List<_Ziel>)> _gruppen = [
       ),
     ],
   ),
+  (
+    'Fragen',
+    [
+      // Feste Fragen an die Daten — keine KI. Am Ende, damit die
+      // Tastenkürzel der übrigen Bereiche bleiben.
+      _Ziel(
+        'assistent',
+        'Assistent',
+        Icons.support_agent_outlined,
+        ['/assistent'],
+      ),
+    ],
+  ),
 ];
 
 /// In der Produktentwicklung zeigt die Leiste deren Bereiche — wie die des
