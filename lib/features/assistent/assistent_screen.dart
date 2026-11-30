@@ -40,13 +40,15 @@ class _AssistentScreenState extends ConsumerState<AssistentScreen> {
   }
 
   /// Wählt [frage] — mit Tag und Zeitraum aus der Suche, sonst den
-  /// bisherigen oder dem nächsten Arbeitstag.
+  /// bisherigen Tag oder den nächsten Arbeitstag und den bisherigen
+  /// Zeitraum, wenn er zur Frage passt, sonst ihren Standard.
   void _waehle(AssistentFrage frage, {DateTime? tag, int? tage}) {
     final heute = ref.read(heuteProvider);
     setState(() {
       _frage = frage;
       _tag = tag ?? _tag ?? naechsterArbeitstag(heute);
-      _tage = tage ?? _tage;
+      _tage = tage ??
+          (frage.tageAuswahl.contains(_tage) ? _tage : frage.standardTage);
     });
   }
 
@@ -307,9 +309,9 @@ class _AntwortBereich extends ConsumerWidget {
             Wrap(
               spacing: 6,
               children: [
-                for (final n in kAssistentTageAuswahl)
+                for (final n in f.tageAuswahl)
                   ChoiceChip(
-                    label: Text('$n Tage'),
+                    label: Text(zeitraumText(n)),
                     selected: tage == n,
                     onSelected: (_) => onTage(n),
                   ),

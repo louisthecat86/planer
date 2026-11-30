@@ -17,7 +17,8 @@ import '../../core/utils/format.dart';
 /// Die Gruppen der Fragenliste.
 enum AssistentGruppe {
   auftragsbestand('Auftragsbestand und Lieferung'),
-  tag('Einen Tag planen');
+  tag('Einen Tag planen'),
+  historie('Aus der Historie lernen');
 
   const AssistentGruppe(this.label);
   final String label;
@@ -50,6 +51,7 @@ enum AssistentFrage {
     erklaerung: 'Wie viel der Auftragsmenge rechtzeitig gedeckt ist und '
         'welche Versandtage gefährdet sind.',
     mitTagen: true,
+    starkeStichworte: ['lieferfaehig'],
     stichworte: [
       'lieferfaehig',
       'lieferfaehigkeit',
@@ -107,6 +109,7 @@ enum AssistentFrage {
         'roh und gegart, Temperatur — neben der jetzigen, und wo davor '
         'gereinigt werden muss.',
     mitTag: true,
+    starkeStichworte: ['reihenfolge'],
     stichworte: [
       'reihenfolge',
       'planen',
@@ -126,6 +129,7 @@ enum AssistentFrage {
     erklaerung: 'Die Auslastung je Anlage und Abteilung, was über der '
         'Kapazität liegt und wo die Reihenfolge eine Reinigung erzwingt.',
     mitTag: true,
+    starkeStichworte: ['ueberbucht'],
     stichworte: [
       'ueberbucht',
       'voll',
@@ -138,6 +142,79 @@ enum AssistentFrage {
       'schaffen',
       'problem',
     ],
+  ),
+  regelmaessig(
+    gruppe: AssistentGruppe.historie,
+    titel: 'Welche Artikel laufen regelmäßig?',
+    erklaerung: 'Aus den erfassten Produktionen: wie oft, wie viel und in '
+        'welchem Abstand ein Artikel produziert wurde.',
+    mitTagen: true,
+    tageAuswahl: kAssistentMonateAuswahl,
+    standardTage: kAssistentHalbjahr,
+    starkeStichworte: ['regelmaess', 'rhythmus'],
+    stichworte: [
+      'regelmaessig',
+      'haeufig',
+      'oft',
+      'laufen',
+      'laeuft',
+      'rhythmus',
+      'renner',
+      'meisten',
+      'historie',
+      'produziert',
+    ],
+  ),
+  vorrat(
+    gruppe: AssistentGruppe.historie,
+    titel: 'Was sollte auf Vorrat produziert werden?',
+    erklaerung: 'Regelmäßige Artikel, deren nächste Produktion im üblichen '
+        'Rhythmus fällig ist und deren Lager nicht bis dahin reicht — nur, '
+        'wo die Haltbarkeit es erlaubt und nichts eingeplant ist.',
+    mitTagen: true,
+    tageAuswahl: kAssistentMonateAuswahl,
+    standardTage: kAssistentHalbjahr,
+    starkeStichworte: [
+      'vorrat',
+      'vorraetig',
+      'bevorrat',
+      'vorproduz',
+      'perspektiv',
+    ],
+    stichworte: [
+      'vorrat',
+      'vorraetig',
+      'bevorraten',
+      'vorproduzieren',
+      'perspektivisch',
+      'lager',
+      'reichweite',
+      'vorhalten',
+      'genug',
+    ],
+  ),
+  planIst(
+    gruppe: AssistentGruppe.historie,
+    titel: 'Wo weichen Plan und Ist am stärksten ab?',
+    erklaerung: 'Erfasste Produktionen neben ihren Karten im Board: Rohware '
+        '(±10 %) und Dauer an der Bratstraße (±20 %) — und welche Artikel '
+        'wiederholt daneben liegen.',
+    mitTagen: true,
+    tageAuswahl: kAssistentPlanIstAuswahl,
+    standardTage: kAssistentQuartal,
+    starkeStichworte: ['abweich', 'planist'],
+    stichworte: [
+      'abweichung',
+      'abweichungen',
+      'abweichen',
+      'weicht',
+      'daneben',
+      'treue',
+      'genau',
+      'gestimmt',
+      'dauer',
+      'laenger',
+    ],
   );
 
   const AssistentFrage({
@@ -145,8 +222,11 @@ enum AssistentFrage {
     required this.titel,
     required this.erklaerung,
     required this.stichworte,
+    this.starkeStichworte = const [],
     this.mitTag = false,
     this.mitTagen = false,
+    this.tageAuswahl = kAssistentTageAuswahl,
+    this.standardTage = kAssistentStandardTage,
   });
 
   final AssistentGruppe gruppe;
@@ -157,18 +237,59 @@ enum AssistentFrage {
   /// (siehe [normalisiere]).
   final List<String> stichworte;
 
+  /// Wortanfänge, die eindeutig auf diese Frage zeigen — zählen doppelt.
+  final List<String> starkeStichworte;
+
   /// Die Frage gilt für einen Tag.
   final bool mitTag;
 
-  /// Die Frage gilt für die nächsten Tage (Zeitraum in Tagen).
+  /// Die Frage gilt für einen Zeitraum in Tagen — nach vorn
+  /// (Auftragsbestand) oder zurück (Historie).
   final bool mitTagen;
+
+  /// Zeiträume zur Auswahl, in Tagen.
+  final List<int> tageAuswahl;
+
+  /// Zeitraum ohne Angabe, in Tagen.
+  final int standardTage;
 }
 
 /// So viele Tage zählen ohne Angabe: eine Woche.
 const int kAssistentStandardTage = 7;
 
-/// Zeiträume zur Auswahl.
+/// Zeiträume nach vorn zur Auswahl.
 const List<int> kAssistentTageAuswahl = [3, 7, 14];
+
+/// Monate in Tagen — ein Jahr hat 365.
+const int kAssistentQuartal = 91;
+const int kAssistentHalbjahr = 183;
+const int kAssistentJahr = 365;
+
+/// Zeiträume zurück zur Auswahl: 3, 6 und 12 Monate.
+const List<int> kAssistentMonateAuswahl = [
+  kAssistentQuartal,
+  kAssistentHalbjahr,
+  kAssistentJahr,
+];
+
+/// Plan gegen Ist: dazu 4 Wochen.
+const List<int> kAssistentPlanIstAuswahl = [
+  28,
+  kAssistentQuartal,
+  kAssistentHalbjahr,
+  kAssistentJahr,
+];
+
+/// So weit reicht ein Zeitraum höchstens.
+const int kAssistentTageMax = 400;
+
+/// [tage] in Worten: „7 Tage", „4 Wochen", „6 Monate", „12 Monate".
+String zeitraumText(int tage) {
+  if (tage < 28) return tage == 1 ? '1 Tag' : '$tage Tage';
+  if (tage < 60) return '${(tage / 7).round()} Wochen';
+  final monate = (tage * 12 / 365).round();
+  return monate == 1 ? '1 Monat' : '$monate Monate';
+}
 
 /// Eine Frage mit ihren Angaben — der Schlüssel der Antwort.
 typedef AssistentAnfrage = ({AssistentFrage frage, DateTime? tag, int? tage});
@@ -176,7 +297,7 @@ typedef AssistentAnfrage = ({AssistentFrage frage, DateTime? tag, int? tage});
 /// Die Frage [frage] mit Tag und Zeitraum als Text: „Was kann ich am
 /// Fr 04.12. noch produzieren?".
 String frageText(AssistentFrage frage, {DateTime? tag, int? tage}) {
-  final n = tage ?? kAssistentStandardTage;
+  final n = tage ?? frage.standardTage;
   final t = tag;
   return switch (frage) {
     AssistentFrage.ungedeckt => 'Was ist in den nächsten $n Tagen nicht '
@@ -193,6 +314,13 @@ String frageText(AssistentFrage frage, {DateTime? tag, int? tage}) {
     AssistentFrage.tagAuslastung => t == null
         ? frage.titel
         : 'Ist der ${Format.tagKurz(t)} überbucht, und wo hakt es?',
+    AssistentFrage.regelmaessig =>
+      'Welche Artikel liefen in den letzten ${zeitraumText(n)} '
+          'regelmäßig?',
+    AssistentFrage.vorrat => 'Was sollte auf Vorrat produziert werden? '
+        '(Rhythmus der letzten ${zeitraumText(n)})',
+    AssistentFrage.planIst => 'Wo wichen Plan und Ist in den letzten '
+        '${zeitraumText(n)} am stärksten ab?',
   };
 }
 
@@ -307,13 +435,23 @@ DateTime? tagAusText(String text, DateTime heute) {
 }
 
 /// Der Zeitraum in Tagen, den [text] nennt — „10 Tage", „2 Wochen",
-/// „Woche". null ohne. Höchstens 60 Tage.
+/// „Woche", „6 Monate", „Jahr". null ohne. Höchstens [kAssistentTageMax].
 int? tageAusText(String text) {
   final t = normalisiere(text);
+  int grenze(int n) => n.clamp(1, kAssistentTageMax);
   final tage = RegExp(r'(\d+)\s*tag').firstMatch(t);
-  if (tage != null) return int.parse(tage.group(1)!).clamp(1, 60);
+  if (tage != null) return grenze(int.parse(tage.group(1)!));
   final wochen = RegExp(r'(\d+)\s*woche').firstMatch(t);
-  if (wochen != null) return (int.parse(wochen.group(1)!) * 7).clamp(1, 60);
+  if (wochen != null) return grenze(int.parse(wochen.group(1)!) * 7);
+  final monate = RegExp(r'(\d+)\s*monat').firstMatch(t);
+  if (monate != null) {
+    return grenze((int.parse(monate.group(1)!) * 365 / 12).round());
+  }
+  if (RegExp(r'\b(halbjahr|halbes jahr)').hasMatch(t)) {
+    return kAssistentHalbjahr;
+  }
+  if (RegExp(r'\bjahr').hasMatch(t)) return kAssistentJahr;
+  if (RegExp(r'\bquartal').hasMatch(t)) return kAssistentQuartal;
   if (RegExp(r'\bwoche').hasMatch(t) && !t.contains('naechste')) {
     return kAssistentStandardTage;
   }
@@ -337,6 +475,9 @@ List<FrageTreffer> erkenneFragen(String text, {required DateTime heute}) {
     var punkte = 0;
     for (final s in f.stichworte) {
       if (woerter.any((w) => w.startsWith(s))) punkte++;
+    }
+    for (final s in f.starkeStichworte) {
+      if (woerter.any((w) => w.startsWith(s))) punkte += 2;
     }
     if (punkte == 0) continue;
     if (tag != null && f.mitTag) punkte++;

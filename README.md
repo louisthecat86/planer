@@ -270,6 +270,13 @@ Knöpfe führen zu der Seite, auf der man handelt.
   Planungsvorschlag für genau diesen Tag)? Wie plane ich ihn am besten
   (Reihenfolge nach den Regeln je Anlage)? Ist er überbucht, und wo hakt
   es?
+- **Aus der Historie lernen** (Zeitraum 3, 6 oder 12 Monate): Welche
+  Artikel laufen regelmäßig (an mindestens 3 Tagen, mit typischem Abstand
+  als Median)? Was sollte auf Vorrat — regelmäßige Artikel, deren nächste
+  Produktion im Rhythmus fällig ist und deren Lager aus dem letzten
+  Auftragsbestand nicht so lange reicht; nicht, was schon eingeplant ist
+  oder kürzer hält als der Rhythmus. Wo weichen Plan und Ist ab (Rohware
+  ±10 %, Dauer ±20 %), und welche Artikel liegen wiederholt daneben?
 
 Das Suchfeld erkennt die Frage an Stichworten und liest Tag und Zeitraum
 mit heraus: „Was geht am Freitag noch?" wählt die Frage nach dem freien
