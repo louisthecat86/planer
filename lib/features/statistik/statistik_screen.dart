@@ -487,13 +487,18 @@ Future<void> _oeffne(
   container.invalidate(statistikProvider);
 }
 
-/// Öffnet die Stammdaten von [artikel].
-Future<void> _oeffneArtikel(BuildContext context, StatistikArtikel artikel) =>
-    _oeffne(
-      context,
-      'articleDetail',
-      pathParameters: {'productId': artikel.id},
-    );
+/// Öffnet die Statistik von [artikel] — im Zeitraum, der gerade gewählt
+/// ist. Von dort führt „Stammdaten öffnen" weiter.
+Future<void> _oeffneArtikel(BuildContext context, StatistikArtikel artikel) {
+  final zeitraum =
+      context.findAncestorStateOfType<_StatistikScreenState>()?._zeitraum ??
+          StatistikZeitraum.quartal;
+  return context.pushNamed(
+    'statistikArtikel',
+    pathParameters: {'productId': artikel.id},
+    queryParameters: {'zeitraum': zeitraum.name},
+  );
+}
 
 /// „4711 · Rinderbratwurst" — Nummer und Bezeichnung, wie in den Listen.
 String _artikelName(StatistikArtikel a) =>

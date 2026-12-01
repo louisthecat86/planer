@@ -235,7 +235,18 @@ Drei Ebenen, damit die Seite nicht erschlägt (`lib/features/statistik/`):
 2. **Themen**: Kapazität (Auslastung, Zeit), Plan & Ist (Plan gegen Ist,
    Planerfüllung), Ausbeute, Leistung, Artikel & Stammdaten (Produktmix,
    Pflege) — die bisherigen Bereiche, unverändert, je Thema nur die seinen.
-3. **Detail**: Artikel, Lücken und Abweichungen führen in die Stammdaten.
+3. **Detail**: Lücken führen in die gefilterte Artikelliste. Ein Artikel
+   öffnet seine **Artikelstatistik** (`artikel_statistik_daten.dart`,
+   `artikel_statistik_screen.dart`) im gewählten Zeitraum — aus den Daten,
+   die die Statistik ohnehin lädt, nichts gespeichert: Kopfzahlen
+   (Produktionen, Rohware, Ø Ausbeute, Ø Leistung, Ø Nachlauf, Rhythmus),
+   **Planung und Wirklichkeit** (Ausbeute, mit der die Planung rechnet —
+   Ø der letzten 10 —, gegen die letzten 3; hinterlegte gegen gemessene
+   Leistung, Warnung ab 20 %), Ausbeute und Leistung je Produktion (die
+   letzten 20), Rohware je Monat, Plan gegen Ist des Artikels und
+   Auffälligkeiten (Lücken, nicht plausible Erfassungen, Rohware ohne
+   Zeit). Unter 5 Werten sagt die Seite, dass die Mittelwerte noch
+   unsicher sind. „Stammdaten öffnen" führt weiter zum Pflegen.
 
 **Plan gegen Ist** ordnet jede erfasste Produktion über Artikel und Tag den
 Karten im Board zu (wie die Planerfüllung; mehrere Produktionen eines Tages

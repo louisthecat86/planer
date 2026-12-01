@@ -8,6 +8,7 @@ import 'package:produktion_planer/core/theme/app_theme.dart';
 import 'package:produktion_planer/core/ui/bausteine.dart';
 import 'package:produktion_planer/features/articles/artikel_luecken.dart';
 import 'package:produktion_planer/features/board/board_providers.dart';
+import 'package:produktion_planer/features/statistik/artikel_statistik_screen.dart';
 import 'package:produktion_planer/features/statistik/statistik_daten.dart';
 import 'package:produktion_planer/features/statistik/statistik_diagramme.dart';
 import 'package:produktion_planer/features/statistik/statistik_screen.dart';
@@ -457,6 +458,14 @@ void main() {
             'Artikel ${state.pathParameters['productId']}',
           ),
         ),
+        GoRoute(
+          path: '/statistik/artikel/:productId',
+          name: 'statistikArtikel',
+          builder: (context, state) => Text(
+            'Statistik ${state.pathParameters['productId']} '
+            '${state.uri.queryParameters['zeitraum']}',
+          ),
+        ),
       ],
     );
     addTearDown(router.dispose);
@@ -481,9 +490,42 @@ void main() {
 
     router.pop();
     await tester.pumpAndSettle();
+    // Ein Artikel öffnet seine Statistik im gewählten Zeitraum.
     await tester.tap(zeile('5004 · Testbraten').first);
     await tester.pumpAndSettle();
-    expect(find.text('Artikel p4'), findsOneWidget);
+    expect(find.text('Statistik p4 quartal'), findsOneWidget);
+  });
+
+  testWidgets('Artikelstatistik: Kopfzahlen, Planung, Plan gegen Ist',
+      (tester) async {
+    tester.view.physicalSize = const Size(1400, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final daten = beispiel();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          statistikProvider.overrideWith((ref, zeitraum) => daten),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const ArtikelStatistikScreen(
+            productId: 'p4',
+            zeitraum: StatistikZeitraum.quartal,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('artikelstatistik')), findsOneWidget);
+    expect(find.textContaining('5004'), findsWidgets);
+    expect(find.text('Planung und Wirklichkeit'), findsOneWidget);
+    expect(find.text('Plan gegen Ist'), findsOneWidget);
+    expect(find.text('Auffälligkeiten'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('artikelstatistik-stammdaten')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('ohne Daten: Hinweise statt Diagrammen', (tester) async {

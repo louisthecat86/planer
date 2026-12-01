@@ -39,6 +39,8 @@ import 'features/settings/settings_screen.dart';
 import 'features/shell/app_rahmen.dart';
 import 'features/shell/home_screen.dart';
 import 'features/planung/planungsvorschlag_screen.dart';
+import 'features/statistik/artikel_statistik_screen.dart';
+import 'features/statistik/statistik_daten.dart' show StatistikZeitraum;
 import 'features/statistik/statistik_screen.dart';
 
 /// GoRouter-Provider.
@@ -216,6 +218,20 @@ final routerProvider = Provider<GoRouter>((ref) {
               child: StatistikScreen(
                 reiter: state.uri.queryParameters['reiter'],
                 thema: state.uri.queryParameters['thema'],
+              ),
+            ),
+          ),
+          // Statistik eines Artikels — im Zeitraum, der in der Statistik
+          // gewählt war („?zeitraum=quartal").
+          GoRoute(
+            path: '/statistik/artikel/:productId',
+            name: 'statistikArtikel',
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: ArtikelStatistikScreen(
+                productId: state.pathParameters['productId']!,
+                zeitraum: StatistikZeitraum.values
+                        .asNameMap()[state.uri.queryParameters['zeitraum']] ??
+                    StatistikZeitraum.quartal,
               ),
             ),
           ),
