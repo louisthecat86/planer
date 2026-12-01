@@ -761,7 +761,7 @@ class _ProjektKarte extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           SizedBox(
-                            width: 64,
+                            width: 48,
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(2),
                               child: LinearProgressIndicator(
@@ -774,10 +774,15 @@ class _ProjektKarte extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 6),
-                          Text(
-                            c.text,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: grau,
+                          // Kürzt sich, statt die Spalte zu sprengen.
+                          Flexible(
+                            child: Text(
+                              c.text,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: grau,
+                              ),
                             ),
                           ),
                         ],
