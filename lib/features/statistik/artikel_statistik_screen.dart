@@ -1,7 +1,14 @@
+import 'dart:math' as math;
+
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/constants/abteilungen.dart';
+import '../../core/providers/database_provider.dart';
+import '../../core/services/prozesskette_service.dart';
+import '../../core/theme/app_stil.dart';
 import '../../core/ui/bausteine.dart';
 import '../../core/utils/datum.dart';
 import '../../core/utils/fehler_text.dart';
@@ -10,7 +17,6 @@ import '../../core/utils/zeit.dart';
 import '../whiteboard/whiteboard_provider.dart' show kLetzteProduktionen;
 import 'artikel_statistik_daten.dart';
 import 'statistik_daten.dart';
-import 'statistik_diagramme.dart';
 import 'statistik_ueberblick_daten.dart';
 
 /// Die Statistik eines Artikels — im Zeitraum, der in der Statistik
@@ -77,7 +83,7 @@ class ArtikelStatistikScreen extends ConsumerWidget {
               icon: Icons.inventory_2_outlined,
             );
           }
-          return _Inhalt(stat: s);
+          return _Inhalt(stat: s, zeitraum: zeitraum);
         },
       ),
     );
@@ -85,9 +91,10 @@ class ArtikelStatistikScreen extends ConsumerWidget {
 }
 
 class _Inhalt extends StatelessWidget {
-  const _Inhalt({required this.stat});
+  const _Inhalt({required this.stat, required this.zeitraum});
 
   final ArtikelStatistik stat;
+  final StatistikZeitraum zeitraum;
 
   @override
   Widget build(BuildContext context) {
@@ -121,77 +128,8 @@ class _Inhalt extends StatelessWidget {
         const SizedBox(height: 10),
         _Kopfzahlen(stat: s),
         const SizedBox(height: 12),
-        _PlanungBereich(stat: s),
-        if (s.ausbeuteVerlauf.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Bereich(
-            titel: 'Ausbeute je Produktion',
-            icon: Icons.percent,
-            untertitel: s.ausbeutePlanung == null
-                ? null
-                : 'gestrichelt: womit die Planung rechnet',
-            child: StatistikSaeulen(
-              saeulen: [
-                for (final p in s.ausbeuteVerlauf)
-                  Saeule(
-                    label: Format.datumKurz(p.datum),
-                    wert: p.wert * 100,
-                    farbe: theme.colorScheme.primary,
-                    hinweis: '${Format.tagKurz(p.datum)}: '
-                        '${Format.prozent(p.wert)}',
-                  ),
-              ],
-              achsenText: (w) => '${w.round()} %',
-              festesMax: 100,
-              linie: s.ausbeutePlanung == null
-                  ? null
-                  : s.ausbeutePlanung!.mittel * 100,
-            ),
-          ),
-        ],
-        if (s.leistungVerlauf.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Bereich(
-            titel: 'Leistung je Produktion',
-            icon: Icons.speed,
-            untertitel: s.artikel.leistungKgH == null
-                ? 'kg Rohware je Stunde an der Bratstraße'
-                : 'kg Rohware je Stunde — gestrichelt: hinterlegt',
-            child: StatistikSaeulen(
-              saeulen: [
-                for (final p in s.leistungVerlauf)
-                  Saeule(
-                    label: Format.datumKurz(p.datum),
-                    wert: p.wert,
-                    farbe: theme.colorScheme.tertiary,
-                    hinweis: '${Format.tagKurz(p.datum)}: '
-                        '${Format.zahl(p.wert, nachkomma: 0)} kg/h',
-                  ),
-              ],
-              achsenText: (w) => '${w.round()}',
-              linie: s.artikel.leistungKgH,
-            ),
-          ),
-        ],
-        if (s.mengeJeMonat.length > 1) ...[
-          const SizedBox(height: 12),
-          Bereich(
-            titel: 'Rohware je Monat',
-            icon: Icons.bar_chart,
-            child: StatistikSaeulen(
-              saeulen: [
-                for (final m in s.mengeJeMonat)
-                  Saeule(
-                    label: _monat(m.monat),
-                    wert: m.rohKg,
-                    farbe: theme.colorScheme.secondary,
-                    hinweis: '${_monat(m.monat)}: ${Format.kg(m.rohKg)}',
-                  ),
-              ],
-              achsenText: Format.kg,
-            ),
-          ),
-        ],
+        _PlanungBereich(stat: s, zeitraum: zeitraum),
+        ..._diagramme(context, s),
         const SizedBox(height: 12),
         _PlanIstBereich(stat: s),
         const SizedBox(height: 12),
@@ -200,10 +138,6 @@ class _Inhalt extends StatelessWidget {
     );
   }
 }
-
-/// „11/26".
-String _monat(DateTime m) =>
-    '${m.month.toString().padLeft(2, '0')}/${(m.year % 100).toString().padLeft(2, '0')}';
 
 /// Kopfzahlen in Kacheln.
 class _Kopfzahlen extends StatelessWidget {
@@ -219,8 +153,10 @@ class _Kopfzahlen extends StatelessWidget {
     final nach = s.nachlauf;
     final abstand = s.abstandTage;
     final zuletzt = s.zuletzt;
-    String spanne(ArtikelWert w, String Function(double) f) =>
-        '${w.anzahl}× · ${f(w.min)} bis ${f(w.max)}';
+    String spanne(ArtikelWert w, String Function(double) f) {
+      final n = w.anzahl == 1 ? '1 Produktion' : '${w.anzahl} Produktionen';
+      return f(w.min) == f(w.max) ? n : '$n · ${f(w.min)} bis ${f(w.max)}';
+    }
     return Wrap(
       spacing: 10,
       runSpacing: 10,
@@ -323,13 +259,90 @@ class _Zahl extends StatelessWidget {
 }
 
 /// Womit die Planung rechnet — und was gemessen ist.
-class _PlanungBereich extends StatelessWidget {
-  const _PlanungBereich({required this.stat});
+class _PlanungBereich extends ConsumerWidget {
+  const _PlanungBereich({required this.stat, required this.zeitraum});
 
   final ArtikelStatistik stat;
+  final StatistikZeitraum zeitraum;
+
+  /// Übernimmt die gemessene Leistung als Leistungsdaten der Bratstraße —
+  /// nach Rückfrage.
+  Future<void> _leistungAnpassen(BuildContext context, WidgetRef ref) async {
+    final s = stat;
+    final m = s.leistungsMessung;
+    final soll = s.artikel.leistungKgH;
+    if (m == null || soll == null) return;
+    final neu = m.mengeKg / m.minuten * 60;
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Leistung anpassen?'),
+        content: SizedBox(
+          width: 460,
+          child: Text(
+            'Die Leistungsdaten der Bratstraße gehen von '
+            '${Format.zahl(soll, nachkomma: 0)} auf '
+            '${Format.zahl(neu, nachkomma: 0)} kg/h.\n\n'
+            'Hinterlegt wird: ${Format.kg(m.mengeKg)} Rohware in '
+            '${Zeit.kurz(m.minuten)} — der Schnitt aus ${m.anzahl} '
+            'erfassten Produktionen. Die Planung rechnet ab jetzt damit; '
+            'schon geplante Karten bleiben, wie sie sind.\n\n'
+            'Ändern lässt es sich jederzeit in den Stammdaten.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Abbrechen'),
+          ),
+          FilledButton(
+            key: const ValueKey('leistung-anpassen-ok'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Anpassen'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final db = ref.read(databaseProvider);
+    try {
+      final schritte = await ProzesskettenService.schritte(db, s.artikel.id);
+      final brat = schritte
+          .where((x) => x.abteilung == Abteilung.bratstrasse.dbValue)
+          .firstOrNull;
+      if (brat == null) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Der Artikel hat keinen Schritt an der Bratstraße.'),
+          ),
+        );
+        return;
+      }
+      await ProzesskettenService.setzeLeistungsdaten(
+        db,
+        productId: s.artikel.id,
+        stepId: brat.id,
+        mengeKg: m.mengeKg,
+        minuten: m.minuten,
+      );
+      ref.invalidate(statistikProvider(zeitraum));
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Leistung angepasst: ${Format.zahl(neu, nachkomma: 0)} kg/h.',
+          ),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Nicht gespeichert: ${fehlerText(e)}')),
+      );
+    }
+  }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final s = stat;
     final planung = s.ausbeutePlanung;
     final juengst = s.ausbeuteJuengst;
@@ -349,9 +362,8 @@ class _PlanungBereich extends StatelessWidget {
       );
     } else {
       final text = 'Ausbeute: Die Planung rechnet mit '
-          '${Format.prozent(planung.mittel)} (Ø der letzten '
-          '${planung.anzahl} von höchstens $kLetzteProduktionen '
-          'Produktionen).';
+          '${Format.prozent(planung.mittel)} '
+          '${planung.anzahl == 1 ? '(aus der einen erfassten Produktion)' : '(Ø der letzten ${planung.anzahl} Produktionen, höchstens $kLetzteProduktionen)'}.';
       zeilen.add(
         HinweisBox(
           drift == null || juengst == null
@@ -382,7 +394,8 @@ class _PlanungBereich extends StatelessWidget {
         HinweisBox(
           'Leistung: keine Leistungsdaten hinterlegt — gemessen sind '
           'Ø ${Format.zahl(ist!.mittel, nachkomma: 0)} kg/h aus '
-          '${ist.anzahl} Produktionen. Die Planung nimmt die Zeiten der '
+          '${ist.anzahl == 1 ? '1 Produktion' : '${ist.anzahl} Produktionen'}'
+          '. Die Planung nimmt die Zeiten der '
           'erfassten Produktionen.',
           art: StatusArt.info,
         ),
@@ -397,16 +410,35 @@ class _PlanungBereich extends StatelessWidget {
       );
     } else {
       final weit = abw != null && abw.abs() >= kLeistungAbweichung;
+      final anpassbar = s.leistungAnpassbar;
+      final n = ist.anzahl;
+      final basis = 'Leistung: hinterlegt ${Format.zahl(soll, nachkomma: 0)} '
+          'kg/h, gemessen Ø ${Format.zahl(ist.mittel, nachkomma: 0)} kg/h '
+          'aus ${n == 1 ? '1 Produktion' : '$n Produktionen'}'
+          '${abw == null ? '' : ' (${abw >= 0 ? '+' : '−'}'
+              '${Format.prozent(abw.abs(), nachkomma: 0)})'}';
       zeilen.add(
         HinweisBox(
-          'Leistung: hinterlegt ${Format.zahl(soll, nachkomma: 0)} kg/h, '
-          'gemessen Ø ${Format.zahl(ist.mittel, nachkomma: 0)} kg/h aus '
-          '${ist.anzahl} Produktionen'
-          '${abw == null ? '' : ' (${abw >= 0 ? '+' : '−'}'
-              '${Format.prozent(abw.abs(), nachkomma: 0)})'}'
-          '${weit ? ' — die Leistungsdaten im Artikel anpassen, dann '
-              'rechnet die Planung genauer.' : '.'}',
-          art: weit ? StatusArt.warnung : StatusArt.ok,
+          !weit
+              ? '$basis — passt.'
+              : anpassbar
+                  ? '$basis. Mit der gemessenen Leistung rechnet die '
+                      'Planung genauer.'
+                  : '$basis. Für eine Anpassung sind das noch zu wenige '
+                      'Messungen — ab $kArtikelGenugWerte lässt sie sich '
+                      'übernehmen.',
+          art: !weit
+              ? StatusArt.ok
+              : anpassbar
+                  ? StatusArt.warnung
+                  : StatusArt.info,
+          aktion: anpassbar
+              ? FilledButton.tonal(
+                  key: const ValueKey('leistung-anpassen'),
+                  onPressed: () => _leistungAnpassen(context, ref),
+                  child: const Text('Anpassen'),
+                )
+              : null,
         ),
       );
     }
@@ -415,9 +447,9 @@ class _PlanungBereich extends StatelessWidget {
     if (aus != null && !aus.belastbar) {
       zeilen.add(
         HinweisBox(
-          'Erst ${aus.anzahl} Produktionen mit Ausbeute — die Mittelwerte '
-          'sind noch unsicher. Ab $kArtikelGenugWerte werden sie '
-          'belastbar.',
+          '${aus.anzahl == 1 ? 'Erst 1 Produktion' : 'Erst ${aus.anzahl} '
+              'Produktionen'} mit Ausbeute — die Mittelwerte sind noch '
+          'unsicher. Ab $kArtikelGenugWerte werden sie belastbar.',
           art: StatusArt.info,
         ),
       );
@@ -570,4 +602,352 @@ class _AuffaelligBereich extends StatelessWidget {
             ),
     );
   }
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Verläufe
+// ═══════════════════════════════════════════════════════════════════════
+
+/// Ab dieser Breite stehen zwei Diagramme nebeneinander.
+const double _zweiSpaltenAb = 900;
+
+/// Die Verläufe — je zwei nebeneinander, wo Platz ist.
+List<Widget> _diagramme(BuildContext context, ArtikelStatistik s) {
+  final theme = Theme.of(context);
+  final planung = s.ausbeutePlanung;
+  final soll = s.artikel.leistungKgH;
+  final leistung = s.leistung;
+  final karten = <Widget>[
+    if (s.ausbeuteVerlauf.isNotEmpty)
+      Bereich(
+        titel: 'Ausbeute je Produktion',
+        icon: Icons.percent,
+        untertitel: planung == null
+            ? null
+            : 'Linie: womit die Planung rechnet, Fläche: ±2 Punkte',
+        child: _Verlauf(
+          punkte: [
+            for (final p in s.ausbeuteVerlauf)
+              (datum: p.datum, wert: p.wert * 100),
+          ],
+          farbe: theme.colorScheme.primary,
+          bezug: planung == null ? null : planung.mittel * 100,
+          band: kAusbeuteAbweichung * 100,
+          obenHoechstens: 100,
+          wertText: (w) => '${Format.zahl(w, nachkomma: 1)} %',
+          achsenText: (w) => '${w.round()} %',
+        ),
+      ),
+    if (s.leistungVerlauf.isNotEmpty)
+      Bereich(
+        titel: 'Leistung je Produktion',
+        icon: Icons.speed,
+        untertitel: soll != null
+            ? 'kg Rohware/h — Linie: hinterlegt'
+            : 'kg Rohware/h — Linie: Ø gemessen',
+        child: _Verlauf(
+          punkte: s.leistungVerlauf,
+          farbe: theme.colorScheme.tertiary,
+          bezug: soll ?? leistung?.mittel,
+          wertText: (w) => '${Format.zahl(w, nachkomma: 0)} kg/h',
+          achsenText: (w) => Format.zahl(w, nachkomma: 0),
+        ),
+      ),
+    if (s.mengeVerlauf.isNotEmpty)
+      Bereich(
+        titel: 'Rohware je Produktion',
+        icon: Icons.scale_outlined,
+        untertitel: 'Linie: Ø je Produktion',
+        child: _Verlauf(
+          punkte: s.mengeVerlauf,
+          farbe: theme.colorScheme.secondary,
+          bezug: s.mengeVerlauf
+                  .fold<double>(0, (x, p) => x + p.wert) /
+              s.mengeVerlauf.length,
+          abNull: true,
+          wertText: Format.kg,
+          achsenText: Format.kg,
+        ),
+      ),
+    // Monate erst, wenn es mehrere gibt — sonst sagt es nichts.
+    if (s.mengeJeMonat.length >= 3)
+      Bereich(
+        titel: 'Rohware je Monat',
+        icon: Icons.bar_chart,
+        child: _Verlauf(
+          punkte: [
+            for (final m in s.mengeJeMonat) (datum: m.monat, wert: m.rohKg),
+          ],
+          farbe: theme.colorScheme.secondary,
+          abNull: true,
+          monate: true,
+          wertText: Format.kg,
+          achsenText: Format.kg,
+        ),
+      ),
+  ];
+  if (karten.isEmpty) return const [];
+  return [
+    const SizedBox(height: 12),
+    LayoutBuilder(
+      builder: (context, c) {
+        final zwei = c.maxWidth >= _zweiSpaltenAb;
+        if (!zwei) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (i, k) in karten.indexed) ...[
+                if (i > 0) const SizedBox(height: 12),
+                k,
+              ],
+            ],
+          );
+        }
+        final breite = (c.maxWidth - 12) / 2;
+        return Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            for (final (i, k) in karten.indexed)
+              SizedBox(
+                // Eine einzelne letzte Karte nimmt die ganze Breite.
+                width: i == karten.length - 1 && karten.length.isOdd
+                    ? c.maxWidth
+                    : breite,
+                child: k,
+              ),
+          ],
+        );
+      },
+    ),
+  ];
+}
+
+/// Ein Verlauf als Linie mit Punkten — die Achse auf die Werte gezoomt,
+/// damit kleine Unterschiede sichtbar werden. Mit [bezug] eine
+/// gestrichelte Linie, mit [band] eine Fläche ± um sie.
+class _Verlauf extends StatelessWidget {
+  const _Verlauf({
+    required this.punkte,
+    required this.farbe,
+    required this.wertText,
+    required this.achsenText,
+    this.bezug,
+    this.band,
+    this.obenHoechstens,
+    this.abNull = false,
+    this.monate = false,
+  });
+
+  final List<ArtikelPunkt> punkte;
+  final Color farbe;
+  final String Function(double) wertText;
+  final String Function(double) achsenText;
+  final double? bezug;
+  final double? band;
+
+  /// Die Achse geht nie darüber — etwa 100 %.
+  final double? obenHoechstens;
+
+  /// Die Achse beginnt bei 0 — für Mengen.
+  final bool abNull;
+
+  /// Beschriftung „11/26" statt „26.11.".
+  final bool monate;
+
+  static const double _hoehe = 190;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final farben = theme.colorScheme;
+    final achse = TextStyle(
+      fontSize: 11,
+      color: farben.onSurfaceVariant,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final b = bezug;
+    final bnd = band;
+
+    // Achse: Werte, Bezug und Band, mit etwas Luft.
+    var lo = double.infinity;
+    var hi = double.negativeInfinity;
+    for (final p in punkte) {
+      lo = math.min(lo, p.wert);
+      hi = math.max(hi, p.wert);
+    }
+    if (b != null) {
+      lo = math.min(lo, b - (bnd ?? 0));
+      hi = math.max(hi, b + (bnd ?? 0));
+    }
+    final luft = math.max((hi - lo) * 0.25, hi.abs() * 0.02 + 0.5);
+    var minY = abNull ? 0.0 : lo - luft;
+    var maxY = hi + luft;
+    if (!abNull && minY < 0) minY = 0;
+    final oben = obenHoechstens;
+    if (oben != null && maxY > oben) maxY = oben;
+    if (maxY <= minY) maxY = minY + 1;
+    final schritt = _schritt(maxY - minY);
+    minY = (minY / schritt).floor() * schritt;
+    maxY = (maxY / schritt).ceil() * schritt;
+    if (oben != null && maxY > oben) maxY = oben;
+
+    final n = punkte.length;
+    String label(int i) {
+      final d = punkte[i].datum;
+      return monate
+          ? '${d.month.toString().padLeft(2, '0')}/'
+              '${(d.year % 100).toString().padLeft(2, '0')}'
+          : Format.datumKurz(d);
+    }
+
+    return SizedBox(
+      height: _hoehe,
+      child: LayoutBuilder(
+        builder: (context, c) {
+          const links = 52.0;
+          final flaeche = math.max(c.maxWidth - links, 1.0);
+          final jede = math.max(1, (n * 48 / flaeche).ceil());
+          return Padding(
+            padding: const EdgeInsets.only(top: 10, right: 12),
+            child: LineChart(
+              LineChartData(
+                minX: n == 1 ? -1 : -0.4,
+                maxX: n == 1 ? 1 : n - 0.6,
+                minY: minY,
+                maxY: maxY,
+                lineBarsData: [
+                  LineChartBarData(
+                    spots: [
+                      for (var i = 0; i < n; i++)
+                        FlSpot(i.toDouble(), punkte[i].wert),
+                    ],
+                    color: farbe,
+                    barWidth: 2,
+                    dotData: FlDotData(
+                      getDotPainter: (spot, prozent, linie, index) =>
+                          FlDotCirclePainter(
+                        radius: 3.5,
+                        color: farben.surface,
+                        strokeWidth: 2,
+                        strokeColor: farbe,
+                      ),
+                    ),
+                    belowBarData: BarAreaData(
+                      show: true,
+                      color: farbe.withValues(alpha: 0.08),
+                      cutOffY: minY,
+                      applyCutOffY: true,
+                    ),
+                  ),
+                ],
+                rangeAnnotations: RangeAnnotations(
+                  horizontalRangeAnnotations: [
+                    if (b != null && bnd != null)
+                      HorizontalRangeAnnotation(
+                        y1: b - bnd,
+                        y2: math.min(b + bnd, maxY),
+                        color: farben.primary.withValues(alpha: 0.06),
+                      ),
+                  ],
+                ),
+                extraLinesData: ExtraLinesData(
+                  horizontalLines: [
+                    if (b != null)
+                      HorizontalLine(
+                        y: b,
+                        color: farben.onSurfaceVariant,
+                        strokeWidth: 1,
+                        dashArray: const [4, 3],
+                      ),
+                  ],
+                ),
+                titlesData: FlTitlesData(
+                  topTitles: const AxisTitles(),
+                  rightTitles: const AxisTitles(),
+                  leftTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: links,
+                      interval: schritt,
+                      getTitlesWidget: (wert, meta) => SideTitleWidget(
+                        meta: meta,
+                        fitInside: SideTitleFitInsideData.fromTitleMeta(meta),
+                        child: Text(achsenText(wert), style: achse),
+                      ),
+                    ),
+                  ),
+                  bottomTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 24,
+                      interval: 1,
+                      getTitlesWidget: (wert, meta) {
+                        final i = wert.round();
+                        if ((wert - i).abs() > 0.01 ||
+                            i < 0 ||
+                            i >= n ||
+                            (n - 1 - i) % jede != 0) {
+                          return const SizedBox.shrink();
+                        }
+                        return SideTitleWidget(
+                          meta: meta,
+                          space: 6,
+                          child: Text(label(i), style: achse),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                gridData: FlGridData(
+                  drawVerticalLine: false,
+                  horizontalInterval: schritt,
+                  getDrawingHorizontalLine: (_) => FlLine(
+                    color: farben.outlineVariant,
+                    strokeWidth: 1,
+                  ),
+                ),
+                borderData: FlBorderData(
+                  show: true,
+                  border: Border(bottom: BorderSide(color: farben.outline)),
+                ),
+                lineTouchData: LineTouchData(
+                  touchTooltipData: LineTouchTooltipData(
+                    getTooltipColor: (_) => farben.inverseSurface,
+                    tooltipBorderRadius: AppMasse.ecken,
+                    fitInsideHorizontally: true,
+                    fitInsideVertically: true,
+                    getTooltipItems: (spots) => [
+                      for (final t in spots)
+                        LineTooltipItem(
+                          '${label(t.x.round())}\n${wertText(t.y)}',
+                          TextStyle(
+                            color: farben.onInverseSurface,
+                            fontSize: 12,
+                            height: 1.35,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              duration: const Duration(milliseconds: 250),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Eine runde Teilung für etwa vier Abschnitte über [spanne].
+double _schritt(double spanne) {
+  if (!(spanne > 0)) return 1;
+  final roh = spanne / 4;
+  final potenz =
+      math.pow(10, (math.log(roh) / math.ln10).floor()).toDouble();
+  for (final f in const [1.0, 2.0, 2.5, 5.0]) {
+    if (roh <= f * potenz) return f * potenz;
+  }
+  return 10 * potenz;
 }

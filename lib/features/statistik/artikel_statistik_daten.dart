@@ -86,6 +86,7 @@ class ArtikelStatistik {
     this.ausbeutePlanung,
     this.ausbeuteJuengst,
     this.leistung,
+    this.leistungsMessung,
     this.nachlauf,
     this.abstandTage,
     this.unplausibel = 0,
@@ -117,6 +118,10 @@ class ArtikelStatistik {
 
   /// kg Rohware je Stunde an der Bratstraße.
   final ArtikelWert? leistung;
+
+  /// Ø Rohware und Ø Zeit der Produktionen mit beidem — so, wie
+  /// Leistungsdaten hinterlegt werden („Menge X kg in Zeit Y").
+  final ({double mengeKg, double minuten, int anzahl})? leistungsMessung;
 
   /// Nachlauf bis Verpackung in Minuten.
   final ArtikelWert? nachlauf;
@@ -156,6 +161,13 @@ class ArtikelStatistik {
           if (p.kgProStunde case final k?) (datum: p.datum, wert: k),
       ]);
 
+  /// Rohware je Produktion, die neuesten [kArtikelVerlaufMax].
+  List<ArtikelPunkt> get mengeVerlauf => _letzte([
+        for (final p in produktionen)
+          if (p.kgRohware case final r? when r.isFinite && r > 0)
+            (datum: p.datum, wert: r),
+      ]);
+
   /// Die jüngste Ausbeute liegt spürbar neben der, mit der die Planung
   /// rechnet — positiv: besser.
   double? get ausbeuteDrift {
@@ -173,6 +185,17 @@ class ArtikelStatistik {
     final ist = leistung;
     if (soll == null || soll <= 0 || ist == null) return null;
     return ist.mittel / soll - 1;
+  }
+
+  /// Die hinterlegte Leistung weicht spürbar ab, und es gibt genug
+  /// Messungen, um sie zu übernehmen.
+  bool get leistungAnpassbar {
+    final abw = leistungAbweichung;
+    final m = leistungsMessung;
+    return abw != null &&
+        abw.abs() >= kLeistungAbweichung &&
+        m != null &&
+        m.anzahl >= kArtikelGenugWerte;
   }
 }
 
@@ -207,6 +230,9 @@ ArtikelStatistik? werteArtikelAus(StatistikDaten daten, String productId) {
 
   var roh = 0.0;
   var fertig = 0.0;
+  var messKg = 0.0;
+  var messMinuten = 0.0;
+  var messAnzahl = 0;
   var unplausibel = 0;
   var ohneZeit = 0;
   final tage = <DateTime>{};
@@ -218,7 +244,14 @@ ArtikelStatistik? werteArtikelAus(StatistikDaten daten, String productId) {
       roh += r;
       final m = DateTime(p.datum.year, p.datum.month);
       monate[m] = (monate[m] ?? 0) + r;
-      if (p.minuten == null) ohneZeit++;
+      final min = p.minuten;
+      if (min == null) {
+        ohneZeit++;
+      } else if (min > 0) {
+        messKg += r;
+        messMinuten += min;
+        messAnzahl++;
+      }
     }
     final f = p.kgFertigware;
     if (f != null && f.isFinite && f > 0) fertig += f;
@@ -265,6 +298,13 @@ ArtikelStatistik? werteArtikelAus(StatistikDaten daten, String productId) {
       for (final p in prod)
         if (p.kgProStunde case final k?) k,
     ]),
+    leistungsMessung: messAnzahl == 0
+        ? null
+        : (
+            mengeKg: messKg / messAnzahl,
+            minuten: messMinuten / messAnzahl,
+            anzahl: messAnzahl,
+          ),
     nachlauf: ArtikelWert.aus([
       for (final p in prod)
         if (p.nachlaufMinuten case final n?) n,

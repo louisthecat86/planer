@@ -242,8 +242,12 @@ Drei Ebenen, damit die Seite nicht erschlägt (`lib/features/statistik/`):
    (Produktionen, Rohware, Ø Ausbeute, Ø Leistung, Ø Nachlauf, Rhythmus),
    **Planung und Wirklichkeit** (Ausbeute, mit der die Planung rechnet —
    Ø der letzten 10 —, gegen die letzten 3; hinterlegte gegen gemessene
-   Leistung, Warnung ab 20 %), Ausbeute und Leistung je Produktion (die
-   letzten 20), Rohware je Monat, Plan gegen Ist des Artikels und
+   Leistung ab 20 % Abweichung; ab 5 Messungen mit **„Anpassen"**: nach
+   Rückfrage gehen Ø Rohware und Ø Zeit der Messungen als Leistungsdaten
+   an den Bratstraßen-Schritt), Verläufe als Linien mit gezoomter Achse —
+   Ausbeute (mit der Linie der Planung und ±2 Punkten), Leistung,
+   Rohware je Produktion (die letzten 20), Rohware je Monat ab drei
+   Monaten —, zwei nebeneinander, Plan gegen Ist des Artikels und
    Auffälligkeiten (Lücken, nicht plausible Erfassungen, Rohware ohne
    Zeit). Unter 5 Werten sagt die Seite, dass die Mittelwerte noch
    unsicher sind. „Stammdaten öffnen" führt weiter zum Pflegen.

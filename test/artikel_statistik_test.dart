@@ -87,6 +87,8 @@ void main() {
     expect(s.nachlauf!.mittel, 40);
     expect(s.unplausibel, 1);
     expect(s.ohneZeit, 1);
+    expect(s.leistungsMessung!.anzahl, 3);
+    expect(s.leistungAnpassbar, isFalse);
     expect(s.abstandTage, 7);
     expect(s.zuletzt, DateTime(2026, 11, 9));
     expect(
@@ -121,6 +123,17 @@ void main() {
     expect(s.ausbeute!.belastbar, isTrue);
     // 100 kg/h gemessen gegen 150 hinterlegt: ein Drittel langsamer.
     expect(s.leistungAbweichung, closeTo(-1 / 3, 1e-9));
+    // Genug Messungen: anpassbar — mit Ø Menge und Ø Zeit.
+    expect(s.leistungAnpassbar, isTrue);
+    expect(s.leistungsMessung, (mengeKg: 100.0, minuten: 60.0, anzahl: 10));
+
+    // Eine Messung reicht nicht, auch wenn sie weit danebenliegt.
+    final wenig = werteArtikelAus(
+      daten(leistung: 150, produktionen: [p(10, 1, minuten: 60)]),
+      'p1',
+    )!;
+    expect(wenig.leistungAbweichung, closeTo(-1 / 3, 1e-9));
+    expect(wenig.leistungAnpassbar, isFalse);
   });
 
   test('Plan gegen Ist nur für den Artikel', () {
