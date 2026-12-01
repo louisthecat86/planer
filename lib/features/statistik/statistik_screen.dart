@@ -15,6 +15,7 @@ import '../board/board_providers.dart' show CapacityStatus;
 import '../history/week_snapshot_archive_screen.dart';
 import '../whiteboard/whiteboard_provider.dart'
     show kLetzteProduktionen, selectedDateProvider;
+import 'luecken_dialog.dart';
 import 'statistik_daten.dart';
 import 'statistik_diagramme.dart';
 import 'statistik_druck.dart';
@@ -350,6 +351,14 @@ class _Inhalt extends StatelessWidget {
       case HinweisZiel.artikel:
         final a = daten.artikel[h.artikelId];
         if (a != null) _oeffneArtikel(context, a);
+      case HinweisZiel.thema when h.lueckenArtikel.isNotEmpty:
+        final container = ProviderScope.containerOf(context, listen: false);
+        zeigeLueckenArtikel(
+          context,
+          h.lueckenArtikel,
+          nachAenderung: () =>
+              container.invalidate(statistikProvider(daten.spanne.zeitraum)),
+        );
       case HinweisZiel.thema:
         final t = h.thema;
         if (t != null) onThema(t, hinscrollen: true);

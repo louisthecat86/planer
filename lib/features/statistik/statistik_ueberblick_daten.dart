@@ -522,6 +522,7 @@ class StatistikHinweis {
     this.tag,
     this.artikelId,
     this.thema,
+    this.lueckenArtikel = const [],
   });
 
   final String text;
@@ -539,6 +540,10 @@ class StatistikHinweis {
 
   /// Bei [HinweisZiel.thema]: das Thema.
   final StatistikThema? thema;
+
+  /// Die Artikel mit Lücken — ist die Liste nicht leer, zeigt ein Klick
+  /// sie einzeln an, statt nur zum Thema zu springen.
+  final List<StatistikArtikel> lueckenArtikel;
 }
 
 class UeberblickAuswertung {
@@ -838,19 +843,22 @@ UeberblickAuswertung werteUeberblickAus(
 
   // Aktive Artikel mit Lücken in den Stammdaten.
   final aktiv = daten.aktiveArtikel;
-  final mitLuecken = aktiv
-      .where((id) => daten.artikel[id]?.luecken.isNotEmpty ?? false)
-      .length;
+  final lueckenArtikel = [
+    for (final id in aktiv)
+      if (daten.artikel[id] case final a? when a.luecken.isNotEmpty) a,
+  ];
+  final mitLuecken = lueckenArtikel.length;
   if (mitLuecken > 0) {
     hinweise.add(
       StatistikHinweis(
         text: mitLuecken == 1
             ? '1 aktiver Artikel mit Lücken in den Stammdaten'
             : '$mitLuecken aktive Artikel mit Lücken in den Stammdaten',
-        unter: 'Artikel & Stammdaten ansehen',
+        unter: 'Welche, und was fehlt',
         schwere: HinweisSchwere.info,
         ziel: HinweisZiel.thema,
         thema: StatistikThema.artikel,
+        lueckenArtikel: lueckenArtikel,
       ),
     );
   }

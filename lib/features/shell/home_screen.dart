@@ -34,6 +34,7 @@ import '../board/board_providers.dart'
         dayBoardProvider,
         reinigungsVorgabenProvider,
         tageskapazitaetJeAbteilung;
+import '../statistik/luecken_dialog.dart';
 import '../statistik/statistik_daten.dart';
 import '../statistik/statistik_ueberblick_daten.dart';
 import '../statistik/wochenbericht_druck.dart';
@@ -1554,7 +1555,8 @@ List<_Hinweis> _ausStatistik(List<StatistikHinweis> hinweise, DateTime tag) {
           aktion: switch (h.ziel) {
             HinweisZiel.board => 'Zum Board',
             HinweisZiel.artikel => 'Artikel',
-            HinweisZiel.thema => 'Statistik',
+            HinweisZiel.thema =>
+              h.lueckenArtikel.isEmpty ? 'Statistik' : 'Ansehen',
             HinweisZiel.erfassung => 'Erfassen',
           },
           oeffnen: (context) {
@@ -1570,6 +1572,16 @@ List<_Hinweis> _ausStatistik(List<StatistikHinweis> hinweise, DateTime tag) {
               case HinweisZiel.artikel:
                 final id = h.artikelId;
                 if (id != null) _oeffneArtikel(context, id);
+              case HinweisZiel.thema when h.lueckenArtikel.isNotEmpty:
+                final container =
+                    ProviderScope.containerOf(context, listen: false);
+                zeigeLueckenArtikel(
+                  context,
+                  h.lueckenArtikel,
+                  nachAenderung: () => container
+                    ..invalidate(statistikProvider(StatistikZeitraum.vierWochen))
+                    ..invalidate(_cockpitProvider),
+                );
               case HinweisZiel.thema:
                 context.goNamed(
                   'statistik',

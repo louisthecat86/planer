@@ -432,6 +432,8 @@ void main() {
       expect(h.text, '1 aktiver Artikel mit Lücken in den Stammdaten');
       expect(h.schwere, HinweisSchwere.info);
       expect(h.thema, StatistikThema.artikel);
+      // Ein Klick zeigt die Artikel einzeln.
+      expect([for (final a in h.lueckenArtikel) a.id], ['a1']);
     });
   });
 
