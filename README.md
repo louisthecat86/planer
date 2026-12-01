@@ -250,7 +250,10 @@ Drei Ebenen, damit die Seite nicht erschlägt (`lib/features/statistik/`):
    Monaten —, zwei nebeneinander, Plan gegen Ist des Artikels und
    Auffälligkeiten (Lücken, nicht plausible Erfassungen, Rohware ohne
    Zeit). Unter 5 Werten sagt die Seite, dass die Mittelwerte noch
-   unsicher sind. „Stammdaten öffnen" führt weiter zum Pflegen.
+   unsicher sind. „Stammdaten öffnen" führt weiter zum Pflegen; umgekehrt
+   öffnet das Statistik-Symbol in der Kopfleiste der Stammdaten die
+   Artikelstatistik über zwölf Monate. Wer von der einen Seite kommt,
+   kehrt mit dem Knopf zur anderen zurück, statt sie neu zu stapeln.
 
 **Plan gegen Ist** ordnet jede erfasste Produktion über Artikel und Tag den
 Karten im Board zu (wie die Planerfüllung; mehrere Produktionen eines Tages

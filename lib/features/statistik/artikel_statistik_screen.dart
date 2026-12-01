@@ -26,15 +26,24 @@ class ArtikelStatistikScreen extends ConsumerWidget {
     super.key,
     required this.productId,
     required this.zeitraum,
+    this.vonStammdaten = false,
   });
 
   final String productId;
   final StatistikZeitraum zeitraum;
 
+  /// Aus den Stammdaten geöffnet — „Stammdaten öffnen" führt dann zurück.
+  final bool vonStammdaten;
+
   Future<void> _stammdaten(BuildContext context, WidgetRef ref) async {
+    if (vonStammdaten) {
+      context.pop();
+      return;
+    }
     await context.pushNamed(
       'articleDetail',
       pathParameters: {'productId': productId},
+      queryParameters: {'von': 'statistik'},
     );
     // Dort lassen sich Stammdaten pflegen — die ändern die Zahlen.
     ref.invalidate(statistikProvider(zeitraum));

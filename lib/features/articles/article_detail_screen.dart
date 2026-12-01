@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/constants/abteilungen.dart';
@@ -57,9 +58,17 @@ part 'article_produktionsmittel_katalog.dart';
 part 'article_prozesskette.dart';
 
 class ArticleDetailScreen extends ConsumerWidget {
-  const ArticleDetailScreen({super.key, required this.productId});
+  const ArticleDetailScreen({
+    super.key,
+    required this.productId,
+    this.vonStatistik = false,
+  });
 
   final String productId;
+
+  /// Aus der Artikelstatistik geöffnet — „Statistik" führt dann zurück,
+  /// statt sie ein zweites Mal zu öffnen.
+  final bool vonStatistik;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -86,6 +95,22 @@ class ArticleDetailScreen extends ConsumerWidget {
             error: (_, __) => const Text('Fehler'),
           ),
           actions: [
+            IconButton(
+              key: const ValueKey('artikel-statistik'),
+              icon: const Icon(Icons.query_stats_outlined),
+              tooltip: 'Statistik des Artikels',
+              onPressed: () => vonStatistik
+                  ? context.pop()
+                  : context.pushNamed(
+                      'statistikArtikel',
+                      pathParameters: {'productId': productId},
+                      queryParameters: {
+                        // Aus den Stammdaten: zwölf Monate.
+                        'zeitraum': 'zwoelfMonate',
+                        'von': 'stammdaten',
+                      },
+                    ),
+            ),
             IconButton(
               icon: const Icon(Icons.print_outlined),
               tooltip: 'Prozessblatt drucken',

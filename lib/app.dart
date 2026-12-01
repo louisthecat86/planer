@@ -106,7 +106,10 @@ final routerProvider = Provider<GoRouter>((ref) {
             pageBuilder: (context, state) {
               final productId = state.pathParameters['productId']!;
               return NoTransitionPage(
-                child: ArticleDetailScreen(productId: productId),
+                child: ArticleDetailScreen(
+                  productId: productId,
+                  vonStatistik: state.uri.queryParameters['von'] == 'statistik',
+                ),
               );
             },
           ),
@@ -232,6 +235,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                 zeitraum: StatistikZeitraum.values
                         .asNameMap()[state.uri.queryParameters['zeitraum']] ??
                     StatistikZeitraum.quartal,
+                vonStammdaten: state.uri.queryParameters['von'] == 'stammdaten',
               ),
             ),
           ),
