@@ -103,8 +103,62 @@ jobs:
       - name: Enable Windows desktop
         run: flutter config --enable-windows-desktop
 
+      # PDFium vorab laden.
+      #
+      # Das Paket `printing` lädt PDFium beim Bauen selbst von GitHub — aus
+      # CMake heraus, ohne Wiederholung und ohne verwertbare Meldung. Klappt
+      # das nicht, bricht der Build mit „Build step for pdfium failed" ab.
+      # Hier lädt PowerShell die Datei mit Wiederholungen und prüft sie;
+      # danach zeigt die Adresse im Plugin auf diese lokale Datei.
+      - name: PDFium vorab laden
+        shell: pwsh
+        run: |
+          $url = 'https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/5200/pdfium-win-x64.tgz'
+          $ziel = Join-Path $env:RUNNER_TEMP 'pdfium-win-x64.tgz'
+          $ok = $false
+          for ($i = 1; $i -le 5 -and -not $ok; $i++) {
+            try {
+              Invoke-WebRequest -Uri $url -OutFile $ziel -UseBasicParsing
+              if ((Get-Item $ziel).Length -gt 1000000) { $ok = $true }
+            } catch {
+              Write-Host "Versuch $i fehlgeschlagen: $_"
+            }
+            if (-not $ok) { Start-Sleep -Seconds (10 * $i) }
+          }
+          if (-not $ok) { throw 'PDFium ließ sich nicht laden.' }
+          Write-Host "PDFium geladen: $((Get-Item $ziel).Length) Bytes"
+
+          $cache = if ($env:PUB_CACHE) { $env:PUB_CACHE } else { Join-Path $env:LOCALAPPDATA 'Pub\Cache' }
+          $dateien = Get-ChildItem -Path $cache -Recurse -Filter CMakeLists.txt -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '[\\/]printing-[^\\/]+[\\/]windows[\\/]CMakeLists\.txt$' }
+          if (-not $dateien) { throw "printing nicht im Pub-Cache gefunden ($cache)." }
+          $lokal = $ziel -replace '\\', '/'
+          foreach ($f in $dateien) {
+            $text = Get-Content $f.FullName -Raw
+            $neu = $text -replace 'URL\s+\$\{PDFIUM_URL\}', "URL `"$lokal`""
+            if ($neu -eq $text) {
+              Write-Host "Nicht umgebogen (Muster fehlt): $($f.FullName)"
+            } else {
+              Set-Content -Path $f.FullName -Value $neu -NoNewline
+              Write-Host "Umgebogen auf die lokale Datei: $($f.FullName)"
+            }
+          }
+
       - name: Build Windows release
         run: flutter build windows --release
+
+      # Schlägt der Build fehl, zeigt dieser Schritt, was CMake beim Laden
+      # und Entpacken von PDFium gemeldet hat.
+      - name: PDFium-Protokolle bei Fehler
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ChildItem build -Recurse -Include *.log, *.txt -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match 'pdfium' -and $_.Length -lt 200000 } |
+            ForEach-Object {
+              Write-Host "===== $($_.FullName)"
+              Get-Content $_.FullName -Tail 80
+            }
 
       - name: Package Windows bundle
         run: powershell -Command "Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath planer-windows.zip"
