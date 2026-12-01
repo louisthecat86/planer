@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -12,6 +10,7 @@ import '../daten/entwicklung_repository.dart';
 import '../entwicklung_bereiche.dart';
 import '../kunden/kunden_ansicht.dart';
 import '../kunden/kunden_modell.dart';
+import '../kunden/kunden_register.dart';
 import '../projekte/foto_eingang.dart';
 import '../projekte/gesamtprojekt_screen.dart' show oeffneGesamtprojekt;
 import '../projekte/projekt_checkliste.dart';
@@ -30,15 +29,22 @@ import '../werkzeuge/entwicklung_statistik.dart' show kRuhendNachTagen;
 import 'angeheftet.dart';
 import 'uebersicht_modell.dart';
 
-// Die Übersicht der Produktentwicklung — ihre Startseite. Oben Suche und
-// die Knöpfe für Neues, darunter vier Kacheln mit den Zahlen, die Projekte
-// zuletzt bearbeitet (angeheftete zuerst) mit dem, was ihnen fehlt, die
-// Kunden mit Projekten in Arbeit und was ansteht. Gerechnet wird in
-// uebersicht_modell.dart.
+// Die Übersicht der Produktentwicklung — ihre Startseite. Oben Suche, die
+// Knöpfe für Neues und die vier Zahlen; darunter drei Register, von denen
+// immer eines offen ist:
+//
+// * Mein Tag — die Projekte zuletzt bearbeitet (angeheftete zuerst) mit
+//   dem, was ihnen fehlt, daneben was ansteht;
+// * Projekte nach Phase — Entwicklung, Validierung, zuletzt gelistet;
+// * Kunden A–Z — die Kundenordner als Register zum Aufschlagen.
+//
+// Gerechnet wird in uebersicht_modell.dart.
 
-/// Höchstens so viele Kunden zeigt die Übersicht — alle stehen unter
-/// „Kunden".
-const int _kundenHoechstens = 6;
+/// Die Register der Übersicht.
+enum _Reiter { tag, phase, kunden }
+
+/// Höchstens so viele gelistete Projekte zeigt „Projekte nach Phase".
+const int _gelistetHoechstens = 10;
 
 /// Höchstens so viele Einträge und ruhende Projekte unter „Was ansteht".
 const int _anstehtHoechstens = 10;
@@ -55,18 +61,31 @@ class EntwicklungUebersicht extends ConsumerStatefulWidget {
       _EntwicklungUebersichtState();
 }
 
-class _EntwicklungUebersichtState extends ConsumerState<EntwicklungUebersicht> {
+class _EntwicklungUebersichtState extends ConsumerState<EntwicklungUebersicht>
+    with SingleTickerProviderStateMixin {
   final _suche = TextEditingController();
   String _text = '';
 
-  /// „Was ansteht" — dorthin führen die Kacheln „Überfällig" und „Ruhen".
+  /// „Was ansteht" — dorthin führen die Zahlen „Überfällig" und „Ruhen".
   final _ansteht = GlobalKey();
+
+  /// Das offene Register — beim Öffnen immer „Mein Tag".
+  late final TabController _reiter = TabController(
+    length: _Reiter.values.length,
+    vsync: this,
+  )..addListener(() => setState(() {}));
+
+  /// Im Register „Kunden A–Z": nur Kunden mit Projekten in Arbeit.
+  bool _kundenNurInArbeit = true;
 
   @override
   void dispose() {
+    _reiter.dispose();
     _suche.dispose();
     super.dispose();
   }
+
+  void _zeigeReiter(_Reiter r) => _reiter.animateTo(r.index);
 
   Future<void> _neuesProjekt() async {
     final neu = await showDialog<NeuAngelegt>(
@@ -90,12 +109,39 @@ class _EntwicklungUebersichtState extends ConsumerState<EntwicklungUebersicht> {
   }
 
   void _zuAnsteht() {
+    if (_reiter.index != _Reiter.tag.index) {
+      _zeigeReiter(_Reiter.tag);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _zuAnsteht());
+      return;
+    }
     final ziel = _ansteht.currentContext;
     if (ziel == null) return;
     Scrollable.ensureVisible(
       ziel,
       duration: const Duration(milliseconds: 300),
       curve: Curves.easeOut,
+    );
+  }
+
+  /// „Mein Tag": zuletzt bearbeitet, daneben was ansteht.
+  Widget _meinTag({
+    required bool breit,
+    required Widget zuletzt,
+    required Widget ansteht,
+  }) {
+    if (!breit) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [zuletzt, const SizedBox(height: 16), ansteht],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(flex: 3, child: zuletzt),
+        const SizedBox(width: 16),
+        Expanded(flex: 2, child: ansteht),
+      ],
     );
   }
 
@@ -153,13 +199,6 @@ class _EntwicklungUebersichtState extends ConsumerState<EntwicklungUebersicht> {
         final breit = c.maxWidth >= 1000;
         final rand = breit ? 24.0 : 16.0;
         final suche = _text.trim().isNotEmpty;
-        Widget kunden() => _KundenAuszug(
-              projekte: p,
-              gesamtprojekte: g,
-              aktivitaet: aktivitaet,
-              checklisten: checklisten,
-              heute: heute,
-            );
         Widget ansteht() => _AnstehtBereich(
               key: _ansteht,
               faellig: faelligeEintraege(
@@ -210,7 +249,7 @@ class _EntwicklungUebersichtState extends ConsumerState<EntwicklungUebersicht> {
               else ...[
                 // Musterfotos vom Handy — nur, wenn welche warten.
                 const FotoEingang(),
-                _Kacheln(
+                _Zahlen(
                   zahlen: uebersichtZahlen(
                     projekte: p,
                     gesamtprojekte: g,
@@ -220,43 +259,77 @@ class _EntwicklungUebersichtState extends ConsumerState<EntwicklungUebersicht> {
                     rezepturen: r,
                     versionen: v,
                   ),
-                  onInArbeit: () =>
-                      bereichOeffnen(context, EntwicklungsBereich.projekte),
+                  onInArbeit: () => _zeigeReiter(_Reiter.phase),
                   onAnsteht: _zuAnsteht,
                   onGelistet: () =>
                       bereichOeffnen(context, EntwicklungsBereich.statistik),
                 ),
-                const SizedBox(height: 16),
-                _ZuletztBereich(
-                  projekte: zuletztBearbeitet(
-                    projekte: p,
-                    aktivitaet: aktivitaet,
-                    angeheftet: angeheftet,
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TabBar(
+                    key: const ValueKey('pe-reiter'),
+                    controller: _reiter,
+                    isScrollable: true,
+                    tabAlignment: TabAlignment.start,
+                    tabs: const [
+                      Tab(
+                        key: ValueKey('pe-reiter-tag'),
+                        child: _ReiterLabel(Icons.today_outlined, 'Mein Tag'),
+                      ),
+                      Tab(
+                        key: ValueKey('pe-reiter-phase'),
+                        child: _ReiterLabel(Icons.view_column_outlined, 'Projekte nach Phase'),
+                      ),
+                      Tab(
+                        key: ValueKey('pe-reiter-kunden'),
+                        child: _ReiterLabel(Icons.sort_by_alpha, 'Kunden A–Z'),
+                      ),
+                    ],
                   ),
-                  angeheftet: angeheftet.toSet(),
-                  gesamtprojekte: {for (final x in g) x.id: x.name},
-                  eintraege: e,
-                  rezepturen: r,
-                  versionen: v,
-                  aktivitaet: aktivitaet,
-                  checklisten: checklisten,
-                  heute: heute,
+                ),
+                Divider(
+                  height: 1,
+                  color: Theme.of(context).colorScheme.outlineVariant,
                 ),
                 const SizedBox(height: 16),
-                if (breit)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(flex: 3, child: kunden()),
-                      const SizedBox(width: 16),
-                      Expanded(flex: 2, child: ansteht()),
-                    ],
-                  )
-                else ...[
-                  kunden(),
-                  const SizedBox(height: 16),
-                  ansteht(),
-                ],
+                switch (_Reiter.values[_reiter.index]) {
+                  _Reiter.tag => _meinTag(
+                      breit: breit,
+                      zuletzt: _ZuletztBereich(
+                        projekte: zuletztBearbeitet(
+                          projekte: p,
+                          aktivitaet: aktivitaet,
+                          angeheftet: angeheftet,
+                        ),
+                        angeheftet: angeheftet.toSet(),
+                        gesamtprojekte: {for (final x in g) x.id: x.name},
+                        eintraege: e,
+                        rezepturen: r,
+                        versionen: v,
+                        aktivitaet: aktivitaet,
+                        checklisten: checklisten,
+                        heute: heute,
+                      ),
+                      ansteht: ansteht(),
+                    ),
+                  _Reiter.phase => _PhasenReiter(
+                      projekte: p,
+                      aktivitaet: aktivitaet,
+                      checklisten: checklisten,
+                      heute: heute,
+                    ),
+                  _Reiter.kunden => _KundenReiter(
+                      projekte: p,
+                      gesamtprojekte: g,
+                      aktivitaet: aktivitaet,
+                      checklisten: checklisten,
+                      heute: heute,
+                      nurInArbeit: _kundenNurInArbeit,
+                      onNurInArbeit: (w) =>
+                          setState(() => _kundenNurInArbeit = w),
+                    ),
+                },
               ],
             ],
           ),
@@ -334,10 +407,32 @@ class _Kopfzeile extends StatelessWidget {
   }
 }
 
-// ── Kacheln ───────────────────────────────────────────────────────────
+// ── Register und Zahlen ───────────────────────────────────────────────
 
-class _Kacheln extends StatelessWidget {
-  const _Kacheln({
+/// Die Beschriftung eines Registers: Symbol und Name in einer Zeile.
+class _ReiterLabel extends StatelessWidget {
+  const _ReiterLabel(this.icon, this.text);
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 18),
+        const SizedBox(width: 8),
+        Text(text),
+      ],
+    );
+  }
+}
+
+/// Die vier Zahlen als schmale Leiste — ein Klick führt dorthin, wo sie
+/// stehen.
+class _Zahlen extends StatelessWidget {
+  const _Zahlen({
     required this.zahlen,
     required this.onInArbeit,
     required this.onAnsteht,
@@ -354,68 +449,57 @@ class _Kacheln extends StatelessWidget {
     final farben = AppFarben.von(context);
     final grau = Theme.of(context).colorScheme.onSurfaceVariant;
     final z = zahlen;
-    final kacheln = [
-      _Kachel(
-        key: const ValueKey('kachel-in-arbeit'),
-        icon: Icons.science_outlined,
-        wert: '${z.inArbeit}',
-        titel: 'In Arbeit',
-        zusatz: z.inValidierung == 0
-            ? 'in Entwicklung oder Validierung'
-            : 'davon ${z.inValidierung} in Validierung',
-        onTap: onInArbeit,
-      ),
-      _Kachel(
-        key: const ValueKey('kachel-ueberfaellig'),
-        icon: Icons.event_busy_outlined,
-        wert: '${z.ueberfaellig}',
-        titel: 'Überfällig',
-        zusatz: z.offen == 1
-            ? 'von 1 offenen Eintrag'
-            : 'von ${z.offen} offenen Einträgen',
-        farbe: z.ueberfaellig > 0 ? farben.fehler : grau,
-        onTap: onAnsteht,
-      ),
-      _Kachel(
-        key: const ValueKey('kachel-ruhen'),
-        icon: Icons.bedtime_outlined,
-        wert: '${z.ruhend}',
-        titel: z.ruhend == 1 ? 'Ruht' : 'Ruhen',
-        zusatz: 'in Arbeit, aber seit $kRuhendNachTagen Tagen nichts getan',
-        farbe: z.ruhend > 0 ? farben.warnung : grau,
-        onTap: onAnsteht,
-      ),
-      _Kachel(
-        key: const ValueKey('kachel-gelistet'),
-        icon: Icons.verified_outlined,
-        wert: '${z.gelistet}',
-        titel: 'Gelistet ${z.jahr}',
-        zusatz: 'in Produktion gegangen',
-        farbe: farben.ok,
-        onTap: onGelistet,
-      ),
-    ];
-    return LayoutBuilder(
-      builder: (context, c) {
-        const luecke = 12.0;
-        final spalten = c.maxWidth >= 960 ? 4 : 2;
-        final breite =
-            ((c.maxWidth - (spalten - 1) * luecke) / spalten).floorToDouble();
-        return Wrap(
-          spacing: luecke,
-          runSpacing: luecke,
-          children: [
-            for (final k in kacheln) SizedBox(width: breite, child: k),
-          ],
-        );
-      },
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        _ZahlChip(
+          key: const ValueKey('kachel-in-arbeit'),
+          icon: Icons.science_outlined,
+          wert: z.inArbeit,
+          titel: 'in Arbeit',
+          zusatz: z.inValidierung == 0
+              ? 'in Entwicklung oder Validierung'
+              : 'davon ${z.inValidierung} in Validierung',
+          onTap: onInArbeit,
+        ),
+        _ZahlChip(
+          key: const ValueKey('kachel-ueberfaellig'),
+          icon: Icons.event_busy_outlined,
+          wert: z.ueberfaellig,
+          titel: 'überfällig',
+          zusatz: z.offen == 1
+              ? 'von 1 offenen Eintrag'
+              : 'von ${z.offen} offenen Einträgen',
+          farbe: z.ueberfaellig > 0 ? farben.fehler : grau,
+          onTap: onAnsteht,
+        ),
+        _ZahlChip(
+          key: const ValueKey('kachel-ruhen'),
+          icon: Icons.bedtime_outlined,
+          wert: z.ruhend,
+          titel: z.ruhend == 1 ? 'ruht' : 'ruhen',
+          zusatz: 'in Arbeit, aber seit $kRuhendNachTagen Tagen nichts getan',
+          farbe: z.ruhend > 0 ? farben.warnung : grau,
+          onTap: onAnsteht,
+        ),
+        _ZahlChip(
+          key: const ValueKey('kachel-gelistet'),
+          icon: Icons.verified_outlined,
+          wert: z.gelistet,
+          titel: 'gelistet ${z.jahr}',
+          zusatz: 'in Produktion gegangen',
+          farbe: farben.ok,
+          onTap: onGelistet,
+        ),
+      ],
     );
   }
 }
 
-/// Eine Kachel: Symbol, die Zahl groß, darunter was sie zählt.
-class _Kachel extends StatelessWidget {
-  const _Kachel({
+/// Eine Zahl: Symbol, Wert und was er zählt — die Erklärung als Tooltip.
+class _ZahlChip extends StatelessWidget {
+  const _ZahlChip({
     super.key,
     required this.icon,
     required this.wert,
@@ -426,7 +510,7 @@ class _Kachel extends StatelessWidget {
   });
 
   final IconData icon;
-  final String wert;
+  final int wert;
   final String titel;
   final String zusatz;
   final VoidCallback onTap;
@@ -439,67 +523,35 @@ class _Kachel extends StatelessWidget {
     final theme = Theme.of(context);
     final farben = theme.colorScheme;
     final f = farbe ?? farben.primary;
-    return Material(
-      color: farben.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppMasse.ecken,
-        side: BorderSide(color: farben.outline),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
-          child: Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: f.withValues(alpha: 0.12),
-                  borderRadius: AppMasse.ecken,
+    return Tooltip(
+      message: zusatz,
+      child: Material(
+        color: f.withValues(alpha: 0.08),
+        shape: RoundedRectangleBorder(
+          borderRadius: AppMasse.ecken,
+          side: BorderSide(color: f.withValues(alpha: 0.25)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 6, 12, 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 16, color: f),
+                const SizedBox(width: 8),
+                Text(
+                  '$wert',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: f,
+                  ),
                 ),
-                child: Icon(icon, size: 20, color: f),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      wert,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: farbe,
-                      ),
-                    ),
-                    Text(
-                      titel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Text(
-                      zusatz,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: farben.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                Icons.chevron_right,
-                size: 18,
-                color: farben.onSurfaceVariant,
-              ),
-            ],
+                const SizedBox(width: 6),
+                Text(titel, style: theme.textTheme.bodyMedium),
+              ],
+            ),
           ),
         ),
       ),
@@ -565,57 +617,48 @@ class _ZuletztBereich extends StatelessWidget {
           child: const Text('Alle Projekte'),
         ),
       ],
-      innenAbstand: const EdgeInsets.all(12),
+      innenAbstand: const EdgeInsets.symmetric(vertical: 4),
       child: projekte.isEmpty
           ? const LeerHinweis(
               'Kein Projekt in Arbeit. Lege ein neues an — oder hefte ein '
               'Projekt mit der Nadel an, dann steht es hier.',
               icon: Icons.inventory_2_outlined,
             )
-          : LayoutBuilder(
-              builder: (context, c) {
-                const luecke = 12.0;
-                const mindestens = 230.0;
-                final spalten = math.max(
-                  1,
-                  ((c.maxWidth + luecke) / (mindestens + luecke)).floor(),
-                );
-                final breite = ((c.maxWidth - (spalten - 1) * luecke) / spalten)
-                    .floorToDouble();
-                return Wrap(
-                  spacing: luecke,
-                  runSpacing: luecke,
-                  children: [
-                    for (final p in projekte)
-                      SizedBox(
-                        width: breite,
-                        child: _ProjektKarte(
-                          projekt: p,
-                          gesamtprojekt: gesamtprojekte[p.gesamtprojektId],
-                          zuletzt: aktivitaet[p.id] ?? p.updatedAt,
-                          heute: heute,
-                          checkliste: checklisten?[p.id],
-                          angeheftet: angeheftet.contains(p.id),
-                          hinweise: projektHinweise(
-                            projekt: p,
-                            zuletzt: aktivitaet[p.id] ?? p.updatedAt,
-                            heute: heute,
-                            checkliste: checklisten?[p.id],
-                            eintraege: eintraegeJe[p.id] ?? const [],
-                            entwuerfe: entwuerfeJe[p.id] ?? const [],
-                          ),
-                        ),
-                      ),
-                  ],
-                );
-              },
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, p) in projekte.indexed) ...[
+                  if (i > 0)
+                    Divider(
+                      height: 1,
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                    ),
+                  _ProjektKarte(
+                    projekt: p,
+                    gesamtprojekt: gesamtprojekte[p.gesamtprojektId],
+                    zuletzt: aktivitaet[p.id] ?? p.updatedAt,
+                    heute: heute,
+                    checkliste: checklisten?[p.id],
+                    angeheftet: angeheftet.contains(p.id),
+                    hinweise: projektHinweise(
+                      projekt: p,
+                      zuletzt: aktivitaet[p.id] ?? p.updatedAt,
+                      heute: heute,
+                      checkliste: checklisten?[p.id],
+                      eintraege: eintraegeJe[p.id] ?? const [],
+                      entwuerfe: entwuerfeJe[p.id] ?? const [],
+                    ),
+                  ),
+                ],
+              ],
             ),
     );
   }
 }
 
-/// Ein Projekt als Karte: Name, wo es hingehört und wann sich zuletzt
-/// etwas getan hat, Status und Checkliste — darunter kurz, was fehlt.
+/// Ein Projekt als Zeile: links Name, wo es hingehört, wann zuletzt
+/// etwas geschah, und was ihm fehlt; rechts Status und Checkliste, die
+/// Nadel zum Anheften. Angeheftete haben einen Strich am Rand.
 class _ProjektKarte extends StatelessWidget {
   const _ProjektKarte({
     required this.projekt,
@@ -650,105 +693,93 @@ class _ProjektKarte extends StatelessWidget {
       if (kunde.isNotEmpty) kunde else 'ohne Kunden',
       vorWieLange(zuletzt, heute),
     ].join(' · ');
-    return Material(
+    return InkWell(
       key: ValueKey('karte-${projekt.id}'),
-      color: farben.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppMasse.ecken,
-        side: BorderSide(
-          color: angeheftet ? farben.primary : farben.outline,
+      onTap: () => oeffneProjekt(context, projekt.id),
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(
+              color: angeheftet ? farben.primary : Colors.transparent,
+              width: 3,
+            ),
+          ),
         ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => oeffneProjekt(context, projekt.id),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 6, 4, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
+        padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        projekt.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                  Text(
+                    projekt.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                  AnheftenKnopf(projektId: projekt.id),
+                  Text(
+                    wo,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(color: grau),
+                  ),
+                  for (final h in hinweise.take(2))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: _HinweisZeile(hinweis: h),
+                    ),
                 ],
               ),
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: Text(
-                  wo,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(color: grau),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: Row(
-                  children: [
-                    // Die Marke so breit, wie sie ist — in einer sehr
-                    // schmalen Karte gekürzt.
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: StatusMarke(
-                          status.label,
-                          art: projektStatusArt(status),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    if (c != null)
-                      Tooltip(
-                        message: 'Checkliste: ${c.text} erledigt',
-                        child: Text(
-                          c.text,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: grau,
+            ),
+            const SizedBox(width: 12),
+            SizedBox(
+              width: 128,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  StatusMarke(status.label, art: projektStatusArt(status)),
+                  if (c != null) ...[
+                    const SizedBox(height: 6),
+                    Tooltip(
+                      message: 'Checkliste: ${c.text} erledigt',
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            width: 64,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(2),
+                              child: LinearProgressIndicator(
+                                value: c.anteil,
+                                minHeight: 4,
+                                color: AppFarben.von(context).ok,
+                                backgroundColor:
+                                    farben.surfaceContainerHighest,
+                              ),
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 6),
+                          Text(
+                            c.text,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: grau,
+                            ),
+                          ),
+                        ],
                       ),
-                  ],
-                ),
-              ),
-              if (c != null) ...[
-                const SizedBox(height: 6),
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(2),
-                    child: LinearProgressIndicator(
-                      value: c.anteil,
-                      minHeight: 4,
-                      color: AppFarben.von(context).ok,
-                      backgroundColor: farben.surfaceContainerHighest,
                     ),
-                  ),
-                ),
-              ],
-              if (hinweise.isNotEmpty) const SizedBox(height: 10),
-              for (final h in hinweise.take(2))
-                Padding(
-                  padding: const EdgeInsets.only(right: 8, top: 2),
-                  child: _HinweisZeile(hinweis: h),
-                ),
-            ],
-          ),
+                  ],
+                ],
+              ),
+            ),
+            AnheftenKnopf(projektId: projekt.id),
+          ],
         ),
       ),
     );
@@ -800,16 +831,171 @@ class _HinweisZeile extends StatelessWidget {
   }
 }
 
-// ── Kunden ────────────────────────────────────────────────────────────
+// ── Projekte nach Phase ───────────────────────────────────────────────
 
-/// Die Kunden mit Projekten in Arbeit — der zuletzt bewegte zuerst.
-class _KundenAuszug extends StatelessWidget {
-  const _KundenAuszug({
+/// Drei Spalten: in Entwicklung, in Validierung, zuletzt gelistet — so
+/// sieht man, wo sich etwas staut. Schmal untereinander.
+class _PhasenReiter extends StatelessWidget {
+  const _PhasenReiter({
+    required this.projekte,
+    required this.aktivitaet,
+    required this.checklisten,
+    required this.heute,
+  });
+
+  final List<EntwicklungsProjekt> projekte;
+  final Map<String, DateTime> aktivitaet;
+  final Map<String, ProjektCheckStand>? checklisten;
+  final DateTime heute;
+
+  /// Ab dieser Breite stehen die Spalten nebeneinander.
+  static const double _nebeneinanderAb = 1100;
+
+  @override
+  Widget build(BuildContext context) {
+    DateTime wann(EntwicklungsProjekt p) => aktivitaet[p.id] ?? p.updatedAt;
+    List<EntwicklungsProjekt> mit(ProjektStatus s) => [
+          for (final p in projekte)
+            if (ProjektStatus.aus(p.status) == s) p,
+        ]..sort((a, b) => wann(b).compareTo(wann(a)));
+    final entwicklung = mit(ProjektStatus.entwicklung);
+    final validierung = mit(ProjektStatus.validierung);
+    final gelistet = mit(ProjektStatus.produktion);
+    final spalten = [
+      _PhasenSpalte(
+        key: const ValueKey('phase-entwicklung'),
+        titel: 'In Entwicklung',
+        icon: Icons.science_outlined,
+        projekte: entwicklung,
+        leer: 'Kein Projekt in Entwicklung.',
+        wann: wann,
+        checklisten: checklisten,
+        heute: heute,
+      ),
+      _PhasenSpalte(
+        key: const ValueKey('phase-validierung'),
+        titel: 'In Validierung',
+        icon: Icons.fact_check_outlined,
+        projekte: validierung,
+        leer: 'Kein Projekt in Validierung.',
+        wann: wann,
+        checklisten: checklisten,
+        heute: heute,
+      ),
+      _PhasenSpalte(
+        key: const ValueKey('phase-gelistet'),
+        titel: 'Zuletzt gelistet',
+        icon: Icons.verified_outlined,
+        projekte: gelistet.take(_gelistetHoechstens).toList(),
+        mehr: gelistet.length > _gelistetHoechstens
+            ? gelistet.length - _gelistetHoechstens
+            : 0,
+        leer: 'Noch kein Projekt in Produktion.',
+        wann: wann,
+        checklisten: checklisten,
+        heute: heute,
+      ),
+    ];
+    return LayoutBuilder(
+      builder: (context, c) {
+        if (c.maxWidth < _nebeneinanderAb) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (i, s) in spalten.indexed) ...[
+                if (i > 0) const SizedBox(height: 16),
+                s,
+              ],
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final (i, s) in spalten.indexed) ...[
+              if (i > 0) const SizedBox(width: 16),
+              Expanded(child: s),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _PhasenSpalte extends StatelessWidget {
+  const _PhasenSpalte({
+    super.key,
+    required this.titel,
+    required this.icon,
+    required this.projekte,
+    required this.leer,
+    required this.wann,
+    required this.checklisten,
+    required this.heute,
+    this.mehr = 0,
+  });
+
+  final String titel;
+  final IconData icon;
+  final List<EntwicklungsProjekt> projekte;
+  final String leer;
+  final DateTime Function(EntwicklungsProjekt) wann;
+  final Map<String, ProjektCheckStand>? checklisten;
+  final DateTime heute;
+
+  /// So viele stehen nicht mehr in der Spalte.
+  final int mehr;
+
+  @override
+  Widget build(BuildContext context) {
+    final n = projekte.length + mehr;
+    return Bereich(
+      titel: titel,
+      icon: icon,
+      untertitel: n == 1 ? '1 Projekt' : '$n Projekte',
+      innenAbstand: const EdgeInsets.symmetric(vertical: 4),
+      child: projekte.isEmpty
+          ? Padding(
+              padding: const EdgeInsets.all(12),
+              child: LeerHinweis(leer, icon: icon),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final p in projekte)
+                  ProjektKurzZeile(
+                    projekt: p,
+                    zuletzt: wann(p),
+                    heute: heute,
+                    checkliste: checklisten?[p.id],
+                    zusatz: p.kunde,
+                  ),
+                if (mehr > 0)
+                  _Mehr(
+                    text: mehr == 1
+                        ? 'und 1 weiteres unter „Projekte"'
+                        : 'und $mehr weitere unter „Projekte"',
+                  ),
+              ],
+            ),
+    );
+  }
+}
+
+// ── Kunden A–Z ────────────────────────────────────────────────────────
+
+/// Die Kundenordner als Register — standardmäßig nur die mit Projekten
+/// in Arbeit.
+class _KundenReiter extends StatelessWidget {
+  const _KundenReiter({
     required this.projekte,
     required this.gesamtprojekte,
     required this.aktivitaet,
     required this.checklisten,
     required this.heute,
+    required this.nurInArbeit,
+    required this.onNurInArbeit,
   });
 
   final List<EntwicklungsProjekt> projekte;
@@ -817,6 +1003,8 @@ class _KundenAuszug extends StatelessWidget {
   final Map<String, DateTime> aktivitaet;
   final Map<String, ProjektCheckStand>? checklisten;
   final DateTime heute;
+  final bool nurInArbeit;
+  final ValueChanged<bool> onNurInArbeit;
 
   @override
   Widget build(BuildContext context) {
@@ -826,62 +1014,44 @@ class _KundenAuszug extends StatelessWidget {
         gesamtprojekte: gesamtprojekte,
         aktivitaet: aktivitaet,
       ))
-        if (o.name != null && o.inArbeit > 0) o,
-    ]..sort((a, b) => b.zuletzt.compareTo(a.zuletzt));
-    final farben = Theme.of(context).colorScheme;
-    return Bereich(
-      titel: 'Kunden',
-      icon: Icons.folder_shared_outlined,
-      untertitel: ordner.isEmpty
-          ? null
-          : ordner.length == 1
-              ? '1 mit Projekten in Arbeit'
-              : '${ordner.length} mit Projekten in Arbeit',
-      aktionen: [
-        TextButton(
-          onPressed: () => bereichOeffnen(context, EntwicklungsBereich.kunden),
-          child: const Text('Alle Kunden'),
-        ),
-      ],
-      innenAbstand: EdgeInsets.zero,
-      child: ordner.isEmpty
-          ? const Padding(
-              padding: EdgeInsets.all(12),
-              child: LeerHinweis(
-                'Kein Kunde mit Projekten in Arbeit.',
-                icon: Icons.folder_shared_outlined,
-              ),
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final (i, o)
-                    in ordner.take(_kundenHoechstens).indexed) ...[
-                  if (i > 0) Divider(height: 1, color: farben.outlineVariant),
-                  KundenOrdnerKachel(
-                    ordner: o,
-                    heute: heute,
-                    aktivitaet: aktivitaet,
-                    checklisten: checklisten,
-                    rahmen: false,
-                  ),
-                ],
-                if (ordner.length > _kundenHoechstens)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton(
-                        onPressed: () =>
-                            bereichOeffnen(context, EntwicklungsBereich.kunden),
-                        child: Text(
-                          'und ${ordner.length - _kundenHoechstens} weitere',
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
+        if (!nurInArbeit || (o.name != null && o.inArbeit > 0)) o,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            FilterChip(
+              key: const ValueKey('uebersicht-kunden-in-arbeit'),
+              label: const Text('Nur mit Projekten in Arbeit'),
+              selected: nurInArbeit,
+              onSelected: onNurInArbeit,
             ),
+            TextButton.icon(
+              onPressed: () =>
+                  bereichOeffnen(context, EntwicklungsBereich.kunden),
+              icon: const Icon(Icons.folder_shared_outlined, size: 18),
+              label: const Text('Alle Kunden verwalten'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (ordner.isEmpty)
+          const LeerHinweis(
+            'Kein Kunde mit Projekten in Arbeit.',
+            icon: Icons.folder_shared_outlined,
+          )
+        else
+          KundenRegister(
+            ordner: ordner,
+            heute: heute,
+            aktivitaet: aktivitaet,
+            checklisten: checklisten,
+          ),
+      ],
     );
   }
 }

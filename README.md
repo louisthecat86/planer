@@ -436,25 +436,35 @@ eigenen Passwort gesperrt; seine Daten liegen in eigenen Tabellen
   ausklappen wie beim Planer; ein geöffnetes Projekt oder eine Rezeptur hebt
   ihren Bereich hervor.
 - **Übersicht** (die Startseite): Suche über Projekte, Gesamtprojekte und
-  Rezepturen, „Neues Projekt" und „Neue Rezeptur", vier Kacheln (in Arbeit,
-  überfällige Einträge, ruhende Projekte, gelistet im laufenden Jahr — wie
-  in der Statistik gezählt). Darunter **Zuletzt bearbeitet**: die fünf
-  Projekte in Arbeit mit der jüngsten Aktivität (am Projekt, im Verlauf, an
-  Rezeptur, Stand oder Zeile) als Karten — mit Phase, Checkliste und einem
-  Infofeld, was fehlt: Überfälliges, wie lange es ruht, „Als Nächstes",
-  bald Fälliges, ein Stand in Arbeit. Mit der Nadel angeheftete Projekte
-  stehen immer vorn, auch ruhende (gemerkt nur auf diesem Rechner). Dazu
-  die Kunden mit Projekten in Arbeit und **Was ansteht**: überfällige und
-  in den nächsten 14 Tagen fällige Einträge, dazu Projekte, an denen sich
-  seit 30 Tagen nichts getan hat. Warten Musterfotos vom Handy, steht ganz
-  oben der **Foto-Eingang** (siehe Handy-Erfassung): je Foto „Zuordnen …"
-  zu einem Muster oder Gesamtprojekt — danach ist es eine Datei des
-  Projekts.
-- **Kunden:** je Kunde ein Ordner zum Aufklappen mit seinen
-  Gesamtprojekten (samt Mustern) und Projekten — die in Arbeit zuerst, dann
-  die in Produktion, zuletzt die ruhenden; Projekte ohne Kunden in einem
-  eigenen Ordner. Suche, „Nur mit Projekten in Arbeit", alle auf- oder
-  zuklappen. Groß- und Kleinschreibung des Kunden zählt nicht.
+  Rezepturen, „Neues Projekt" und „Neue Rezeptur", darunter die vier Zahlen
+  als schmale Leiste (in Arbeit, überfällige Einträge, ruhende Projekte,
+  gelistet im laufenden Jahr — wie in der Statistik gezählt; ein Klick
+  führt hin). Dann drei **Register**, beim Öffnen immer „Mein Tag":
+  - **Mein Tag:** **Zuletzt bearbeitet** — die Projekte in Arbeit mit der
+    jüngsten Aktivität (am Projekt, im Verlauf, an Rezeptur, Stand oder
+    Zeile) als Zeilen mit vollem Namen, Phase, Checkliste und was fehlt:
+    Überfälliges, wie lange es ruht, „Als Nächstes", bald Fälliges, ein
+    Stand in Arbeit. Mit der Nadel angeheftete stehen oben mit einem Strich
+    am Rand, auch ruhende (gemerkt nur auf diesem Rechner). Daneben **Was
+    ansteht**: überfällige und in den nächsten 14 Tagen fällige Einträge,
+    dazu Projekte, an denen sich seit 30 Tagen nichts getan hat.
+  - **Projekte nach Phase:** drei Spalten — in Entwicklung, in
+    Validierung, zuletzt gelistet (die zehn jüngsten) —, schmal
+    untereinander.
+  - **Kunden A–Z:** die Kundenordner als Register (siehe Kunden), hier
+    standardmäßig nur die mit Projekten in Arbeit.
+
+  Warten Musterfotos vom Handy, steht über den Zahlen der **Foto-Eingang**
+  (siehe Handy-Erfassung): je Foto „Zuordnen …" zu einem Muster oder
+  Gesamtprojekt — danach ist es eine Datei des Projekts.
+- **Kunden:** als Register — oben A bis Z (und „#" für Namen, die nicht
+  mit einem Buchstaben beginnen; Umlaute bei ihrem Grundbuchstaben)
+  zum Aufschlagen, Buchstaben ohne Kunden blass, „Alle" zeigt alles.
+  Je Kunde ein Ordner zum Aufklappen mit seinen Gesamtprojekten (samt
+  Mustern) und Projekten — die in Arbeit zuerst, dann die in Produktion,
+  zuletzt die ruhenden; Projekte ohne Kunden in einem eigenen Ordner am
+  Ende. Suche, „Nur mit Projekten in Arbeit", alle auf- oder zuklappen.
+  Groß- und Kleinschreibung des Kunden zählt nicht.
 - **Projekte** in sechs Reitern: **Verlauf** (mit Kommentaren),
   **Übersicht** (Stammdaten mit Artikelnummer und Fließdiagramm, Ziele für
   Fett, Eiweiß und aw, Notizen, Freigabe, Produktfoto klein, Rezepturen,

@@ -162,7 +162,8 @@ void main() {
       'was ansteht', (tester) async {
     await zeige(tester, EntwicklungUebersicht(heute: heute));
 
-    for (final titel in const ['Zuletzt bearbeitet', 'Kunden', 'Was ansteht']) {
+    // Beim Öffnen: das Register „Mein Tag".
+    for (final titel in const ['Zuletzt bearbeitet', 'Was ansteht']) {
       expect(bereich(titel), findsOneWidget, reason: titel);
     }
     for (final k in const [
@@ -198,27 +199,72 @@ void main() {
     // Was ansteht: der überfällige Eintrag und das ruhende Projekt.
     expect(schluessel('ansteht-e1'), findsOneWidget);
     expect(schluessel('ruht-p3'), findsOneWidget);
-    // Die Kunden mit Projekten in Arbeit — ohne Kunden steht hier nicht.
+    expect(schluessel('kunde-muster markt'), findsNothing);
+
+    // Projekte nach Phase: drei Spalten.
+    await tester.tap(schluessel('pe-reiter-phase'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: schluessel('phase-validierung'),
+        matching: schluessel('projektzeile-p2'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: schluessel('phase-gelistet'),
+        matching: schluessel('projektzeile-p4'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: schluessel('phase-entwicklung'),
+        matching: schluessel('projektzeile-p1'),
+      ),
+      findsOneWidget,
+    );
+
+    // Kunden A–Z: nur die mit Projekten in Arbeit — ohne Kunden steht
+    // hier nicht; ein Buchstabe schlägt sein Register auf.
+    await tester.tap(schluessel('pe-reiter-kunden'));
+    await tester.pumpAndSettle();
     expect(schluessel('kunde-beispiel feinkost'), findsOneWidget);
     expect(schluessel('kunde-muster markt'), findsOneWidget);
     expect(schluessel('kunde-testhandel nord'), findsOneWidget);
     expect(schluessel('kunde-'), findsNothing);
+    expect(schluessel('register-kopf-B'), findsOneWidget);
+
+    await tester.tap(schluessel('register-M'));
+    await tester.pumpAndSettle();
+    expect(schluessel('kunde-muster markt'), findsOneWidget);
+    expect(schluessel('kunde-beispiel feinkost'), findsNothing);
+    expect(schluessel('register-kopf-B'), findsNothing);
+
+    await tester.tap(schluessel('register-alle'));
+    await tester.pumpAndSettle();
+    expect(schluessel('kunde-beispiel feinkost'), findsOneWidget);
   });
 
   testWidgets(
-      'Übersicht: aus dem Kundenordner anheften — die Karte steht '
-      'vorn', (tester) async {
+      'Übersicht: aus dem Kundenordner anheften — die Zeile steht '
+      'oben', (tester) async {
     await zeige(tester, EntwicklungUebersicht(heute: heute));
+    await tester.tap(schluessel('pe-reiter-kunden'));
+    await tester.pumpAndSettle();
     await tester.tap(schluessel('kunde-muster markt'));
     await tester.pumpAndSettle();
     expect(schluessel('projektzeile-alt'), findsOneWidget);
 
     await tester.tap(schluessel('anheften-alt'));
     await tester.pumpAndSettle();
+    await tester.tap(schluessel('pe-reiter-tag'));
+    await tester.pumpAndSettle();
     expect(schluessel('karte-alt'), findsOneWidget);
     expect(
-      tester.getTopLeft(schluessel('karte-alt')).dx,
-      lessThan(tester.getTopLeft(schluessel('karte-p2')).dx),
+      tester.getTopLeft(schluessel('karte-alt')).dy,
+      lessThan(tester.getTopLeft(schluessel('karte-p2')).dy),
     );
 
     // Wieder lösen — über die Nadel auf der Karte.
@@ -263,6 +309,18 @@ void main() {
     }
     expect(find.text('Ohne Kunden'), findsOneWidget);
     expect(schluessel('gesamtzeile-g'), findsNothing);
+    // Als Register: B, M, T — der Ordner ohne Kunden am Ende.
+    for (final b in const ['B', 'M', 'T']) {
+      expect(schluessel('register-kopf-$b'), findsOneWidget, reason: b);
+    }
+    expect(schluessel('register-kopf-A'), findsNothing);
+    await tester.tap(schluessel('register-T'));
+    await tester.pumpAndSettle();
+    expect(schluessel('kunde-testhandel nord'), findsOneWidget);
+    expect(schluessel('kunde-muster markt'), findsNothing);
+    expect(find.text('Ohne Kunden'), findsNothing);
+    await tester.tap(schluessel('register-alle'));
+    await tester.pumpAndSettle();
 
     await tester.tap(schluessel('kunden-alle'));
     await tester.pumpAndSettle();
@@ -343,6 +401,10 @@ void main() {
       groesse: const Size(800, 2400),
       theme: AppTheme.dark(),
     );
+    await tester.tap(schluessel('pe-reiter-phase'));
+    await tester.pumpAndSettle();
+    await tester.tap(schluessel('pe-reiter-kunden'));
+    await tester.pumpAndSettle();
     await tester.tap(schluessel('kunde-beispiel feinkost'));
     await tester.pumpAndSettle();
     expect(schluessel('gesamtzeile-g'), findsOneWidget);

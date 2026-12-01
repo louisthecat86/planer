@@ -162,3 +162,22 @@ List<KundenOrdner> kundenOrdner({
   });
   return ordner;
 }
+
+/// Die Register der Kunden: A bis Z, dahinter „#" für alles, was nicht
+/// mit einem Buchstaben beginnt.
+const List<String> kRegisterBuchstaben = [
+  'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', //
+  'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', '#',
+];
+
+/// Das Register, unter dem [name] steht — Umlaute bei ihrem Grundbuchstaben
+/// („Ölmühle" unter O), Ziffern und Zeichen unter „#". null ohne Namen:
+/// der Ordner ohne Kunden steht in keinem Register.
+String? kundenBuchstabe(String? name) {
+  final n = name?.trim() ?? '';
+  if (n.isEmpty) return null;
+  final erstes = n.substring(0, 1).toUpperCase();
+  const umlaute = {'Ä': 'A', 'Ö': 'O', 'Ü': 'U'};
+  final b = umlaute[erstes] ?? erstes;
+  return kRegisterBuchstaben.contains(b) && b != '#' ? b : '#';
+}

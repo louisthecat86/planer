@@ -15,6 +15,7 @@ import '../projekte/projekte_ansicht.dart' show oeffneProjekt, projektStatusArt;
 import '../uebersicht/angeheftet.dart';
 import '../uebersicht/uebersicht_modell.dart';
 import 'kunden_modell.dart';
+import 'kunden_register.dart';
 
 // Der Bereich „Kunden": je Kunde ein Ordner zum Aufklappen, darin seine
 // Gesamtprojekte mit ihren Mustern und seine Projekte für sich — die in
@@ -193,12 +194,11 @@ class _KundenAnsichtState extends ConsumerState<KundenAnsicht> {
                         : Icons.search_off,
                   ),
                 )
-              : ListView.separated(
+              // Als Register: A bis Z zum Aufschlagen.
+              : SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                  itemCount: sichtbar.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
-                  itemBuilder: (_, i) => KundenOrdnerKachel(
-                    ordner: sichtbar[i],
+                  child: KundenRegister(
+                    ordner: sichtbar,
                     heute: heute,
                     aktivitaet: aktivitaet,
                     checklisten: checklisten,
