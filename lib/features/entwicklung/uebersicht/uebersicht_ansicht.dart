@@ -69,18 +69,30 @@ class _EntwicklungUebersichtState extends ConsumerState<EntwicklungUebersicht>
   /// „Was ansteht" — dorthin führen die Zahlen „Überfällig" und „Ruhen".
   final _ansteht = GlobalKey();
 
-  /// Das offene Register — beim Öffnen immer „Mein Tag".
-  late final TabController _reiter = TabController(
-    length: _Reiter.values.length,
-    vsync: this,
-  )..addListener(() => setState(() {}));
+  /// Das offene Register — beim Öffnen immer „Mein Tag". Angelegt in
+  /// [initState], nicht erst beim Bauen: Die Seite baut in einem
+  /// LayoutBuilder, und dort darf kein Ticker entstehen.
+  late final TabController _reiter;
+
+  @override
+  void initState() {
+    super.initState();
+    _reiter = TabController(length: _Reiter.values.length, vsync: this)
+      ..addListener(_reiterGewechselt);
+  }
+
+  void _reiterGewechselt() {
+    if (mounted) setState(() {});
+  }
 
   /// Im Register „Kunden A–Z": nur Kunden mit Projekten in Arbeit.
   bool _kundenNurInArbeit = true;
 
   @override
   void dispose() {
-    _reiter.dispose();
+    _reiter
+      ..removeListener(_reiterGewechselt)
+      ..dispose();
     _suche.dispose();
     super.dispose();
   }
@@ -265,28 +277,25 @@ class _EntwicklungUebersichtState extends ConsumerState<EntwicklungUebersicht>
                       bereichOeffnen(context, EntwicklungsBereich.statistik),
                 ),
                 const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TabBar(
-                    key: const ValueKey('pe-reiter'),
-                    controller: _reiter,
-                    isScrollable: true,
-                    tabAlignment: TabAlignment.start,
-                    tabs: const [
-                      Tab(
-                        key: ValueKey('pe-reiter-tag'),
-                        child: _ReiterLabel(Icons.today_outlined, 'Mein Tag'),
-                      ),
-                      Tab(
-                        key: ValueKey('pe-reiter-phase'),
-                        child: _ReiterLabel(Icons.view_column_outlined, 'Projekte nach Phase'),
-                      ),
-                      Tab(
-                        key: ValueKey('pe-reiter-kunden'),
-                        child: _ReiterLabel(Icons.sort_by_alpha, 'Kunden A–Z'),
-                      ),
-                    ],
-                  ),
+                TabBar(
+                  key: const ValueKey('pe-reiter'),
+                  controller: _reiter,
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  tabs: const [
+                    Tab(
+                      key: ValueKey('pe-reiter-tag'),
+                      child: _ReiterLabel(Icons.today_outlined, 'Mein Tag'),
+                    ),
+                    Tab(
+                      key: ValueKey('pe-reiter-phase'),
+                      child: _ReiterLabel(Icons.view_column_outlined, 'Projekte nach Phase'),
+                    ),
+                    Tab(
+                      key: ValueKey('pe-reiter-kunden'),
+                      child: _ReiterLabel(Icons.sort_by_alpha, 'Kunden A–Z'),
+                    ),
+                  ],
                 ),
                 Divider(
                   height: 1,
