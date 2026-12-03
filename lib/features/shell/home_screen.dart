@@ -29,6 +29,7 @@ import '../auftragsbestand/auftragsbestand_screen.dart'
 import '../auftragsbestand/lieferfaehigkeit.dart';
 import '../bedarf/bedarf_screen.dart' show bedarfProvider, heuteProvider;
 import '../../core/services/reihenfolge_regeln.dart';
+import '../erfassung/einmessung.dart';
 import '../board/board_providers.dart'
     show
         dayBoardProvider,
@@ -193,6 +194,9 @@ final _uebersichtProvider = FutureProvider.autoDispose
   };
   bool istErfasst(String productId, DateTime d) =>
       erfasst.contains('$productId|${tagKey(d)}');
+  // Zu erfassen ist, was im Einmessen oder als Stichprobe gezogen ist —
+  // dieselbe Regel wie in der Produktionserfassung.
+  final einmessung = await einmessLageLaden(db);
   bool istHeute(DateTime d) => !d.isBefore(heute) && d.isBefore(morgen);
 
   Abteilung? abteilungVon(String db) {
@@ -235,6 +239,7 @@ final _uebersichtProvider = FutureProvider.autoDispose
           rohKg: t.mengeKg,
           erledigt: erledigt[t.id],
           erfasst: istErfasst(t.productId, heute),
+          pflicht: einmessung.pflicht(t.id, t.productId),
         ),
   ]);
 
@@ -299,7 +304,8 @@ final _uebersichtProvider = FutureProvider.autoDispose
       (t) =>
           t.parentTaskId == null &&
           tagKey(t.datum) == tagKey(d) &&
-          !istErfasst(t.productId, d),
+          !istErfasst(t.productId, d) &&
+          einmessung.pflicht(t.id, t.productId),
     );
     final n = offen.length;
     if (n == 0) continue;
@@ -1701,9 +1707,7 @@ class _FortschrittKarte extends StatelessWidget {
                     style: theme.textTheme.bodyMedium,
                   ),
                 Text(
-                  f.erfasst == f.produktionen
-                      ? 'alle erfasst'
-                      : '${f.erfasst} von ${f.produktionen} erfasst',
+                  f.erfassenText,
                   style: theme.textTheme.bodySmall?.copyWith(color: grau),
                 ),
               ],

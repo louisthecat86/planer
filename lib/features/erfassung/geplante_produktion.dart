@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import '../../core/database/database.dart';
+import 'einmessung.dart';
 
 /// Eine geplante Produktion (Ketten-Wurzel) für die Erfassung — in der
 /// Übersicht der Woche und auf der Erfassungsliste zum Drucken.
@@ -13,6 +14,8 @@ class GeplanteProduktion {
     required this.artikelName,
     required this.artikelNummer,
     this.rohwareKg,
+    this.einmessung = EinmessStand.leer,
+    this.stichprobe = false,
   });
 
   final ProductionTask task;
@@ -22,6 +25,18 @@ class GeplanteProduktion {
   /// Die Rohware der Produktion mit allen Teilen, wenn ihr erster Schritt
   /// auf Tage verteilt ist — null: die Menge der Wurzel.
   final double? rohwareKg;
+
+  /// Wo der Artikel beim Einmessen steht.
+  final EinmessStand einmessung;
+
+  /// Der Artikel ist eingemessen, und diese Produktion ist als Stichprobe
+  /// gezogen.
+  final bool stichprobe;
+
+  /// Zu erfassen: Der Artikel ist im Einmessen, oder die Produktion ist
+  /// eine Stichprobe ([EinmessLage.pflicht]). Sonst ist sie durch das
+  /// Einmessen erledigt — erfassen darf man sie trotzdem.
+  bool get pflicht => !einmessung.eingemessen || stichprobe;
 
   /// Die geplante Rohware.
   double get rohKg => rohwareKg ?? task.mengeKg;
@@ -46,6 +61,8 @@ class GeplanteProduktion {
 
 /// Die geplanten Produktionen (Ketten-Wurzeln) von [von] bis vor
 /// [bisExkl], die noch nicht erfasst sind — je Tag, nach Artikelname.
+/// Auch die eingemessener Artikel, die keine Stichprobe sind: Sie tragen
+/// [GeplanteProduktion.pflicht] == false.
 /// Nur die WURZEL jeder Kette zählt: Eine Produktion wird einmal erfasst,
 /// nicht je Abteilungsschritt.
 ///
@@ -88,17 +105,18 @@ Future<Map<DateTime, List<GeplanteProduktion>>> geplanteProduktionenLaden(
       await (db.select(db.products)..where((p) => p.deletedAt.isNull())).get();
   final byId = {for (final p in produkte) p.id: p};
 
-  // Für den „erfasst"-Hinweis: welche (Artikel, Tag)-Kombinationen haben
-  // bereits eine Historienzeile?
+  // Die ganze Historie: fürs Einmessen — und für den „erfasst"-Hinweis:
+  // welche (Artikel, Tag)-Kombinationen haben bereits eine Historienzeile?
   final historie = await (db.select(db.productionHistory)
-        ..where((h) => h.deletedAt.isNull())
-        ..where((h) => h.datum.isBiggerOrEqualValue(von))
-        ..where((h) => h.datum.isSmallerThanValue(bisExkl)))
+        ..where((h) => h.deletedAt.isNull()))
       .get();
+  final einmessung = await einmessLageLaden(db, historie: historie);
   String schluessel(String productId, DateTime d) =>
       '$productId|${d.year}-${d.month}-${d.day}';
   final erfassteKeys = {
-    for (final h in historie) schluessel(h.productId, h.datum),
+    for (final h in historie)
+      if (!h.datum.isBefore(von) && h.datum.isBefore(bisExkl))
+        schluessel(h.productId, h.datum),
   };
 
   final gruppen = <DateTime, List<GeplanteProduktion>>{};
@@ -114,6 +132,8 @@ Future<Map<DateTime, List<GeplanteProduktion>>> geplanteProduktionenLaden(
             artikelName: p?.artikelbezeichnung ?? 'Unbekannt',
             artikelNummer: p?.artikelnummer ?? '—',
             rohwareKg: rohware[t.id],
+            einmessung: einmessung.standVon(t.productId),
+            stichprobe: einmessung.stichprobe(t.id, t.productId),
           ),
         );
   }

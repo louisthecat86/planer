@@ -12,6 +12,7 @@ import '../../core/providers/database_provider.dart';
 import '../../core/ui/bausteine.dart';
 import '../../core/utils/format.dart';
 import '../../core/utils/zeit.dart';
+import '../erfassung/einmessung.dart';
 
 // Provider, Konstanten und gemeinsame Helfer der Artikel-Detailansicht.
 //
@@ -260,6 +261,16 @@ Future<String?> wertDialogMitPruefung(
     },
   ).whenComplete(ctrl.dispose);
 }
+
+/// Wo der Artikel beim Einmessen steht — aus seiner Historie, wie in der
+/// Produktionserfassung.
+final einmessStandProvider =
+    FutureProvider.family<EinmessStand, String>((ref, productId) async {
+  final db = ref.watch(databaseProvider);
+  final historie = await ref.watch(productionHistoryProvider(productId).future);
+  final neuAb = await einmessenNeuAbLaden(db);
+  return einmessStandAusHistorie(historie, neuAb: neuAb[productId]);
+});
 
 final productionHistoryProvider =
     FutureProvider.family<List<ProductionHistoryData>, String>(

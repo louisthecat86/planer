@@ -14,6 +14,7 @@ import '../articles/article_detail_providers.dart'
     show productionHistoryProvider;
 import '../articles/production_entry_dialog.dart';
 import '../bedarf/bedarf_screen.dart' show heuteProvider;
+import 'einmessung.dart';
 import 'erfassung_druck.dart';
 import 'geplante_produktion.dart';
 
@@ -201,18 +202,33 @@ class _ProduktionErfassungScreenState
     DateTime heute,
   ) {
     if (produktionen.isEmpty) return const [];
-    final n = produktionen.length;
+    // Zu erfassen zuerst; was durch das Einmessen erledigt ist, darunter.
+    final offen = [
+      for (final p in produktionen)
+        if (p.pflicht) p,
+    ];
+    final eingemessen = [
+      for (final p in produktionen)
+        if (!p.pflicht) p,
+    ];
+    final n = offen.length;
+    final e = eingemessen.length;
 
     return [
       Padding(
         padding: const EdgeInsets.only(bottom: 14),
         child: Bereich(
           titel: '$name, ${_tagMonat(tag)}',
-          untertitel: '$n ${n == 1 ? 'Produktion' : 'Produktionen'}',
+          untertitel: [
+            if (n > 0) '$n zu erfassen',
+            if (e > 0) '$e durch Einmessen erledigt',
+          ].join(' · '),
           aktionen: [
-            // Was hier steht, ist noch nicht erfasst. Liegt der Tag schon
-            // zurück, ist das nachzuholen.
-            if (tag.isBefore(heute))
+            // Was zu erfassen ist, ist noch nicht erfasst. Liegt der Tag
+            // schon zurück, ist das nachzuholen.
+            if (n == 0)
+              const StatusMarke('nichts zu erfassen', art: StatusArt.ok)
+            else if (tag.isBefore(heute))
               const StatusMarke('noch nicht erfasst', art: StatusArt.warnung)
             else if (tag == heute)
               const StatusMarke('heute', art: StatusArt.info),
@@ -222,7 +238,7 @@ class _ProduktionErfassungScreenState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final (i, prod) in produktionen.indexed)
+              for (final (i, prod) in [...offen, ...eingemessen].indexed)
                 _ProduktionZeile(
                   prod: prod,
                   erste: i == 0,
@@ -244,7 +260,14 @@ class _ProduktionErfassungScreenState
     _druckLaeuft = true;
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final gruppen = await ref.read(erfassungWocheDatenProvider.future);
+      // Auf die Liste kommt nur, was zu erfassen ist.
+      final gruppen = {
+        for (final e in (await ref.read(erfassungWocheDatenProvider.future))
+            .entries)
+          if (e.value.where((p) => p.pflicht).toList() case final liste
+              when liste.isNotEmpty)
+            e.key: liste,
+      };
       if (!mounted) return;
       await druckFensterOeffnen(
         context,
@@ -307,6 +330,8 @@ class _ProduktionZeile extends StatelessWidget {
     final zahlen = theme.textTheme.bodyMedium?.copyWith(
       fontFeatures: const [FontFeature.tabularFigures()],
     );
+    final pflicht = prod.pflicht;
+    final einmessung = prod.einmessung;
 
     // Material statt Farbe am Container: Die Hover- und Tipp-Welle des
     // InkWell malt auf das nächste Material.
@@ -345,7 +370,15 @@ class _ProduktionZeile extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w600,
+                    color: pflicht ? null : farben.onSurfaceVariant,
                   ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: _EinmessMarke(prod: prod),
                 ),
               ),
               const SizedBox(width: 12),
@@ -354,18 +387,73 @@ class _ProduktionZeile extends StatelessWidget {
                 style: zahlen?.copyWith(color: farben.onSurfaceVariant),
               ),
               const SizedBox(width: 16),
-              FilledButton.tonalIcon(
-                onPressed: onErfassen,
-                icon: const Icon(Icons.edit_note, size: 18),
-                label: const Text('Erfassen'),
-                style: FilledButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
+              if (pflicht)
+                FilledButton.tonalIcon(
+                  onPressed: onErfassen,
+                  icon: const Icon(Icons.edit_note, size: 18),
+                  label: const Text('Erfassen'),
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                )
+              else
+                Tooltip(
+                  message: 'Eingemessen seit '
+                      '${einmessung.seit == null ? '—' : _datum(einmessung.seit!)}'
+                      ' — erfassen ist freiwillig.',
+                  child: TextButton.icon(
+                    onPressed: onErfassen,
+                    icon: const Icon(Icons.edit_note, size: 18),
+                    label: const Text('Erfassen'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
                 ),
-              ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Wo die Produktion beim Einmessen steht: „Einmessen 4/10",
+/// „Stichprobe" oder „eingemessen".
+class _EinmessMarke extends StatelessWidget {
+  const _EinmessMarke({required this.prod});
+
+  final GeplanteProduktion prod;
+
+  @override
+  Widget build(BuildContext context) {
+    final e = prod.einmessung;
+    if (prod.stichprobe) {
+      return const StatusMarke(
+        'Stichprobe',
+        art: StatusArt.info,
+        icon: Icons.casino_outlined,
+        hinweis: 'Der Artikel ist eingemessen. Diese Produktion ist als '
+            'Stichprobe gezogen und bitte voll zu erfassen — so bleibt '
+            'sichtbar, ob die Werte noch stimmen.',
+      );
+    }
+    if (e.eingemessen) {
+      return const StatusMarke(
+        'eingemessen',
+        art: StatusArt.ok,
+        icon: Icons.check,
+        hinweis: 'Leistung und Ausbeute stehen. Diese Produktion muss nicht '
+            'erfasst werden.',
+      );
+    }
+    return StatusMarke(
+      e.kurztext,
+      hinweis: e.streutZuSehr
+          ? 'Die letzten $kEinmessenAnzahl Erfassungen streuen noch zu '
+              'sehr — weiter voll erfassen.'
+          : 'Noch ${e.fehlen} volle Erfassungen (Rohware, Fertigware, Zeit), '
+              'bis der Artikel eingemessen ist.',
     );
   }
 }

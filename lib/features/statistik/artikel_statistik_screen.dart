@@ -14,6 +14,7 @@ import '../../core/utils/datum.dart';
 import '../../core/utils/fehler_text.dart';
 import '../../core/utils/format.dart';
 import '../../core/utils/zeit.dart';
+import '../erfassung/einmess_bereich.dart';
 import '../whiteboard/whiteboard_provider.dart' show kLetzteProduktionen;
 import 'artikel_statistik_daten.dart';
 import 'statistik_daten.dart';
@@ -136,6 +137,8 @@ class _Inhalt extends StatelessWidget {
         Text(zeitraumText, style: grau),
         const SizedBox(height: 10),
         _Kopfzahlen(stat: s),
+        const SizedBox(height: 12),
+        EinmessBereich(stand: s.einmessung),
         const SizedBox(height: 12),
         _PlanungBereich(stat: s, zeitraum: zeitraum),
         ..._diagramme(context, s),

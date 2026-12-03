@@ -127,6 +127,7 @@ AssistentAntwort antwortNichtErfasst(
   final offen = [
     for (final k in karten)
       if (k.wurzel &&
+          k.pflicht &&
           k.erledigt != Erledigt.erfasst &&
           k.datum.isBefore(bis) &&
           !k.datum.isBefore(von))
@@ -145,6 +146,8 @@ AssistentAntwort antwortNichtErfasst(
         'oder vom Handy eingelesen ist. Abgehakt zählt hier als nicht '
         'erfasst: Die Ware ist gelaufen, aber Rohware, Ausbeute und Zeit '
         'fehlen der Statistik und der Planung.',
+    'Produktionen eingemessener Artikel zählen nur als Stichprobe: Die '
+        'übrigen müssen nicht erfasst werden.',
   ];
   const aktionen = [
     AntwortAktion('Zur Produktionserfassung', 'erfassung'),

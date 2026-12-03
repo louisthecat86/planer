@@ -438,7 +438,12 @@ void main() {
     });
 
     test('nicht erfasst: Wurzeln der letzten Tage ohne Erfassung', () {
-      PlanKarte k(int tag, {Erledigt? erledigt, bool wurzel = true}) =>
+      PlanKarte k(
+        int tag, {
+        Erledigt? erledigt,
+        bool wurzel = true,
+        bool pflicht = true,
+      }) =>
           PlanKarte(
             productId: 'p1',
             abteilung: Abteilung.bratstrasse,
@@ -446,6 +451,7 @@ void main() {
             erledigt: erledigt,
             mengeKg: 300,
             wurzel: wurzel,
+            pflicht: pflicht,
           );
       final a = antwortNichtErfasst(
         [
@@ -454,6 +460,8 @@ void main() {
           k(26, erledigt: Erledigt.abgehakt),
           k(27, erledigt: Erledigt.erfasst),
           k(27, wurzel: false),
+          // Eingemessen, keine Stichprobe: muss nicht erfasst werden.
+          k(28, pflicht: false),
           k(30),
         ],
         const {

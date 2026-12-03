@@ -427,7 +427,8 @@ class HandyErfassungDienst {
     return hmacSha256(geheimnis, utf8.encode('ergebnis:$paketId'));
   }
 
-  /// Das Paket fürs Handy: die noch nicht erfassten Produktionen von
+  /// Das Paket fürs Handy: die noch nicht erfassten Produktionen, die zu
+  /// erfassen sind ([GeplanteProduktion.pflicht]), von
   /// [von] bis einschließlich [bis] und die Maschineneinstellungen aller
   /// Artikel mit Prozesskette — mit [nurGeplante] nur die der geplanten
   /// Produktionen: viel kleiner, etwa für den Weg per QR-Code.
@@ -439,11 +440,19 @@ class HandyErfassungDienst {
   }) async {
     final erster = _tag(von);
     final letzter = _tag(bis);
-    final geplant = await geplanteProduktionenLaden(
-      _db,
-      erster,
-      DateTime(letzter.year, letzter.month, letzter.day + 1),
-    );
+    // Aufs Handy kommt, was zu erfassen ist — Produktionen eingemessener
+    // Artikel nur als Stichprobe.
+    final geplant = {
+      for (final e in (await geplanteProduktionenLaden(
+        _db,
+        erster,
+        DateTime(letzter.year, letzter.month, letzter.day + 1),
+      ))
+          .entries)
+        if (e.value.where((g) => g.pflicht).toList() case final liste
+            when liste.isNotEmpty)
+          e.key: liste,
+    };
     final tage = geplant.keys.toList()..sort();
     final ids = {
       for (final liste in geplant.values)

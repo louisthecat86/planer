@@ -764,6 +764,34 @@ in der App hinterlegt. Die eingebaute Beispielvorlage enthält keine
 Firmenangaben. Auch Formblattnummer, Namen und Stand für Kopf und Fuß des
 Projektberichts trägt jeder selbst ein.
 
+## Einmessen
+
+Ein Artikel muss nicht für immer erfasst werden. Sobald seine Werte stehen,
+ist er **eingemessen**, und nur noch Stichproben sind zu erfassen:
+
+- **Eingemessen** ist ein Artikel, wenn seine letzten 10 vollen Erfassungen
+  (Rohware, Fertigware und Zeit) bei Leistung (kg/h) und Ausbeute jeweils um
+  höchstens 10 % streuen (Standardabweichung je Mittelwert). Bis dahin zeigt
+  die Produktionserfassung „Einmessen 4/10".
+- **Stichproben**: Von den Produktionen eines eingemessenen Artikels ist
+  zufällig etwa jede 12. zu erfassen, spätestens die 20. ohne volle
+  Erfassung. Gezählt wird nach Produktionen, nicht nach Wochen — ein Artikel,
+  der selten läuft, wird nicht öfter geprüft. Ob eine Produktion gezogen ist,
+  hängt fest an der Produktion und ändert sich nicht.
+- **Neu eingemessen** wird, wenn eine volle Erfassung um mehr als 20 % von
+  den eingemessenen Werten abweicht. Diese Erfassung ist die erste der neuen
+  Reihe.
+- Eine Regel für alle Stellen: Zu erfassen ist eine Produktion, wenn ihr
+  Artikel im Einmessen ist oder sie eine Stichprobe ist. Danach richten sich
+  die Produktionserfassung („durch Einmessen erledigt"), die Erfassungsliste
+  zum Drucken, das Paket fürs Handy, der Hinweis „noch nicht erfasst" in der
+  Übersicht, der Tagesblick und die Frage „Was ist nicht erfasst?" im
+  Assistenten. Erfassen darf man jede Produktion trotzdem.
+- Der Stand wird nicht gespeichert, sondern jedes Mal aus der Historie
+  gerechnet. Er steht im Artikel unter „Produktionsdaten" und in der
+  Artikelstatistik. Die Planung rechnet weiter mit dem Ø der letzten
+  10 Produktionen; das Einmessen ändert daran nichts.
+
 ## Handy-Erfassung
 
 Die Android-App **Planer Erfassung** (`erfassung_app/`) ersetzt das Papier an

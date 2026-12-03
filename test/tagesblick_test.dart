@@ -13,14 +13,17 @@ void main() {
   group('Fortschritt', () {
     test('erledigt, Rohware und erfasst', () {
       final f = TagesFortschritt.aus(const [
-        (rohKg: 300, erledigt: Erledigt.erfasst, erfasst: true),
-        (rohKg: 200, erledigt: Erledigt.abgehakt, erfasst: false),
-        (rohKg: 500, erledigt: null, erfasst: false),
+        (rohKg: 300, erledigt: Erledigt.erfasst, erfasst: true, pflicht: true),
+        (rohKg: 200, erledigt: Erledigt.abgehakt, erfasst: false, pflicht: true),
+        (rohKg: 500, erledigt: null, erfasst: false, pflicht: false),
       ]);
       expect((f.produktionen, f.erledigt, f.erfasst), (3, 2, 1));
       expect((f.rohKg, f.rohKgErledigt), (1000.0, 500.0));
       expect(f.anteil, 0.5);
       expect(f.leer, isFalse);
+      // Die dritte ist durch das Einmessen erledigt.
+      expect((f.zuErfassen, f.pflichtErfasst, f.eingemessen), (2, 1, 1));
+      expect(f.erfassenText, '1 von 2 erfasst · 1 eingemessen');
       expect(TagesFortschritt.aus(const []).leer, isTrue);
     });
   });

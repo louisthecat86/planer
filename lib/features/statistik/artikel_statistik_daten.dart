@@ -1,4 +1,5 @@
 import '../../core/utils/datum.dart';
+import '../erfassung/einmessung.dart';
 import '../whiteboard/whiteboard_provider.dart' show kLetzteProduktionen;
 import 'statistik_daten.dart';
 import 'statistik_ueberblick_daten.dart';
@@ -92,6 +93,7 @@ class ArtikelStatistik {
     this.unplausibel = 0,
     this.ohneZeit = 0,
     this.karten = 0,
+    this.einmessung = EinmessStand.leer,
   });
 
   final StatistikArtikel artikel;
@@ -140,6 +142,9 @@ class ArtikelStatistik {
   final int karten;
 
   final PlanIstAuswertung planIst;
+
+  /// Wo der Artikel beim Einmessen steht — aus der ganzen Historie.
+  final EinmessStand einmessung;
 
   /// Rohware je Monat, der älteste zuerst — auch Monate ohne Produktion
   /// zwischen der ersten und der letzten.
@@ -315,5 +320,6 @@ ArtikelStatistik? werteArtikelAus(StatistikDaten daten, String productId) {
     karten: karten.where((k) => k.wurzel).length,
     planIst: wertePlanIstAus(karten, prod, {productId: artikel}, daten.spanne),
     mengeJeMonat: mengeJeMonat,
+    einmessung: daten.einmessung.standVon(productId),
   );
 }

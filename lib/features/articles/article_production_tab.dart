@@ -12,6 +12,7 @@ class _ProductionTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final histAsync = ref.watch(productionHistoryProvider(productId));
+    final einmessung = ref.watch(einmessStandProvider(productId)).valueOrNull;
 
     return histAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -46,6 +47,10 @@ class _ProductionTab extends ConsumerWidget {
           children: [
             _KennzahlenCard(rows: rows),
             const SizedBox(height: 12),
+            if (einmessung != null) ...[
+              EinmessBereich(stand: einmessung),
+              const SizedBox(height: 12),
+            ],
             Bereich(
               titel: 'Vergangene Produktionen',
               untertitel: '${rows.length} · neueste zuerst',

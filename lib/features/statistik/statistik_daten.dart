@@ -13,6 +13,7 @@ import '../../core/utils/format.dart';
 import '../../core/utils/kalenderwoche.dart';
 import '../articles/artikel_luecken.dart';
 import '../articles/produktgruppen.dart';
+import '../erfassung/einmessung.dart';
 import '../board/board_providers.dart'
     show
         BoardSpur,
@@ -649,10 +650,16 @@ class PlanKarte {
     this.mengeKg,
     this.dauerMinuten,
     this.wurzel = true,
+    this.pflicht = true,
   });
 
   final String productId;
   final Abteilung abteilung;
+
+  /// Die Produktion ist zu erfassen: Ihr Artikel ist im Einmessen, oder
+  /// sie ist eine Stichprobe ([EinmessLage.pflicht]). false: durch das
+  /// Einmessen erledigt.
+  final bool pflicht;
 
   /// Tag der Karte, 00:00 Uhr.
   final DateTime datum;
@@ -1605,9 +1612,14 @@ class StatistikDaten {
     required this.artikel,
     this.vorher,
     this.vorschau = const [],
+    this.einmessung = const EinmessLage(),
   });
 
   final StatistikSpanne spanne;
+
+  /// Wo jeder Artikel beim Einmessen steht — aus der ganzen Historie, nicht
+  /// nur dem Zeitraum.
+  final EinmessLage einmessung;
 
   /// Dasselbe für den gleich langen Zeitraum davor — null bei „Alles".
   final StatistikVorher? vorher;
@@ -1720,6 +1732,8 @@ Future<StatistikDaten> ladeStatistik(
     for (final b in belegungAlle)
       if (spanne.enthaelt(b.tag)) b,
   ];
+  // Erst nach der Historie bekannt — siehe unten.
+  var einmessung = const EinmessLage();
   PlanKarte planKarte(BoardTask k) => PlanKarte(
         productId: k.productId,
         abteilung: k.abteilung,
@@ -1728,6 +1742,7 @@ Future<StatistikDaten> ladeStatistik(
         mengeKg: k.mengeKg,
         dauerMinuten: k.dauerMinuten,
         wurzel: k.parentTaskId == null,
+        pflicht: einmessung.pflicht(k.kettenId, k.productId),
       );
 
   // Alle Artikel mit Schritten und ALLEN erfassten Produktionen — wie die
@@ -1743,6 +1758,7 @@ Future<StatistikDaten> ladeStatistik(
         ..where((h) => h.deletedAt.isNull()))
       .get();
   final grundlagen = produktionsGrundlagen(historie);
+  einmessung = await einmessLageLaden(db, historie: historie);
   // Die Namen der Produktgruppen für den Produktmix.
   await produktgruppenNamenLaden(db);
   // Muster zählen nicht als Lücke — wie in der Artikelliste.
@@ -1813,6 +1829,7 @@ Future<StatistikDaten> ladeStatistik(
             ],
           ),
     vorschau: vorschau,
+    einmessung: einmessung,
   );
 }
 

@@ -21,7 +21,14 @@ import '../../core/utils/datum.dart';
 const int kNaechsterTagSuche = 14;
 
 /// Eine Produktion des Tages, wie der Fortschritt sie braucht.
-typedef TagesProduktion = ({double rohKg, Erledigt? erledigt, bool erfasst});
+/// [pflicht]: zu erfassen — der Artikel ist im Einmessen, oder die
+/// Produktion ist eine Stichprobe (siehe einmessung.dart).
+typedef TagesProduktion = ({
+  double rohKg,
+  Erledigt? erledigt,
+  bool erfasst,
+  bool pflicht,
+});
 
 /// Wie weit der Tag ist.
 class TagesFortschritt {
@@ -31,10 +38,12 @@ class TagesFortschritt {
     required this.erfasst,
     required this.rohKg,
     required this.rohKgErledigt,
+    this.zuErfassen = 0,
+    this.pflichtErfasst = 0,
   });
 
   factory TagesFortschritt.aus(Iterable<TagesProduktion> liste) {
-    var n = 0, fertig = 0, erfasst = 0;
+    var n = 0, fertig = 0, erfasst = 0, pflicht = 0, pflichtErfasst = 0;
     var roh = 0.0, rohFertig = 0.0;
     for (final p in liste) {
       n++;
@@ -44,6 +53,10 @@ class TagesFortschritt {
         rohFertig += p.rohKg;
       }
       if (p.erfasst) erfasst++;
+      if (p.pflicht) {
+        pflicht++;
+        if (p.erfasst) pflichtErfasst++;
+      }
     }
     return TagesFortschritt(
       produktionen: n,
@@ -51,6 +64,8 @@ class TagesFortschritt {
       erfasst: erfasst,
       rohKg: roh,
       rohKgErledigt: rohFertig,
+      zuErfassen: pflicht,
+      pflichtErfasst: pflichtErfasst,
     );
   }
 
@@ -63,6 +78,29 @@ class TagesFortschritt {
   final int erfasst;
   final double rohKg;
   final double rohKgErledigt;
+
+  /// Davon zu erfassen — die übrigen sind durch das Einmessen erledigt.
+  final int zuErfassen;
+
+  /// Von denen, die zu erfassen sind, schon erfasst.
+  final int pflichtErfasst;
+
+  /// Durch das Einmessen erledigt: muss nicht erfasst werden.
+  int get eingemessen => produktionen - zuErfassen;
+
+  /// „2 von 3 erfasst · 4 eingemessen".
+  String get erfassenText {
+    final teile = [
+      if (zuErfassen == 0)
+        'nichts zu erfassen'
+      else if (pflichtErfasst >= zuErfassen)
+        'alle erfasst'
+      else
+        '$pflichtErfasst von $zuErfassen erfasst',
+      if (eingemessen > 0) '$eingemessen eingemessen',
+    ];
+    return teile.join(' · ');
+  }
 
   bool get leer => produktionen == 0;
 
