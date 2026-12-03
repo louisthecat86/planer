@@ -268,8 +268,7 @@ final einmessStandProvider =
     FutureProvider.family<EinmessStand, String>((ref, productId) async {
   final db = ref.watch(databaseProvider);
   final historie = await ref.watch(productionHistoryProvider(productId).future);
-  final neuAb = await einmessenNeuAbLaden(db);
-  return einmessStandAusHistorie(historie, neuAb: neuAb[productId]);
+  return einmessStandLaden(db, productId, historie: historie);
 });
 
 final productionHistoryProvider =

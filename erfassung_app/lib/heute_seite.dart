@@ -98,6 +98,23 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
     );
   }
 
+  /// Kurz-Erfassung: „Aufgelegt fertig" hält die Zeiten fest — ohne
+  /// Formular. Wer doch voll erfassen will, tippt die Karte an.
+  Future<void> _aufgelegt(HeuteEintrag e) async {
+    final ok = await _modell.zeitenErfassen(e.id);
+    if (!mounted) return;
+    if (!ok) {
+      await _erfassen(e, fertig: true);
+      return;
+    }
+    final erfasst = _modell.stand.produktionen[e.id];
+    melde(
+      context,
+      'Zeiten erfasst: ${e.artikel} · '
+      '${erfasst?.start ?? '?'}–${erfasst?.ende ?? '?'} Uhr',
+    );
+  }
+
   bool _aufgeklappt(String abschnitt, {required bool vorgabe}) =>
       _offen[abschnitt] ?? vorgabe;
 
@@ -172,8 +189,21 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
                   : null,
               onTap: () => _erfassen(e),
               onStart: () => _starten(e),
-              onFertig: () => _erfassen(e, fertig: true),
+              onFertig: () => e.plan?.nurZeiten ?? false
+                  ? _aufgelegt(e)
+                  : _erfassen(e, fertig: true),
             );
+
+        // Eingemessene Artikel: nur Zeiten, freiwillig — sie zählen nicht
+        // als offen.
+        final pflicht = [
+          for (final e in u.offen)
+            if (!(e.plan?.nurZeiten ?? false)) e,
+        ];
+        final freiwillig = [
+          for (final e in u.offen)
+            if (e.plan?.nurZeiten ?? false) e,
+        ];
 
         return ListView(
           padding: const EdgeInsets.fromLTRB(14, 4, 14, 32),
@@ -186,7 +216,7 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
                   farbe: u.laeuft.isEmpty ? null : farben.warnung,
                 ),
                 const SizedBox(width: 8),
-                _Zaehler(zahl: u.offen.length, text: 'offen'),
+                _Zaehler(zahl: pflicht.length, text: 'offen'),
                 const SizedBox(width: 8),
                 _Zaehler(
                   zahl: u.erfasst.length,
@@ -203,15 +233,15 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
                   child: karte(e),
                 ),
             ],
-            if (u.offen.isNotEmpty) ...[
+            if (pflicht.isNotEmpty) ...[
               const Abschnitt('Offen'),
-              for (final e in u.offen)
+              for (final e in pflicht)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: karte(e),
                 ),
             ],
-            if (u.laeuft.isEmpty && u.offen.isEmpty)
+            if (u.laeuft.isEmpty && pflicht.isEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 18),
                 child: Flaeche(
@@ -238,6 +268,13 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
                 ),
               ),
             klappe(
+              'freiwillig',
+              'Nur Zeiten · freiwillig',
+              freiwillig,
+              vorgabe: true,
+              zeile: karte,
+            ),
+            klappe(
               'erfasst',
               'Erfasst',
               u.erfasst,
@@ -247,7 +284,11 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
                 titel: e.artikel,
                 unter: [
                   tagKurz(e.datum),
-                  if (e.rohKg case final kg?) '${zahlText(kg)} kg Rohware',
+                  if (e.erfasst?.nurZeiten ?? false)
+                    'nur Zeiten ${e.erfasst?.start ?? '?'}–'
+                        '${e.erfasst?.ende ?? '?'} Uhr'
+                  else if (e.rohKg case final kg?)
+                    '${zahlText(kg)} kg Rohware',
                   if (e.erfasst?.fertigKg case final kg?)
                     '${zahlText(kg)} kg Fertigware',
                 ].join(' · '),
@@ -470,7 +511,21 @@ class _ProduktionsKarte extends StatelessWidget {
                   ),
                 ),
                 const Spacer(),
-                if (e.begonnen) Marke('begonnen', farbe: f.primary),
+                if (plan?.art == ErfassungsArt.stichprobe)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: Marke('Stichprobe', farbe: farben.warnung),
+                  )
+                else if (plan?.nurZeiten ?? false)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: Marke('nur Zeiten', farbe: f.onSurfaceVariant),
+                  ),
+                if (e.begonnen)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: Marke('begonnen', farbe: f.primary),
+                  ),
               ],
             ),
             const SizedBox(height: 2),
@@ -494,7 +549,11 @@ class _ProduktionsKarte extends StatelessWidget {
                       foregroundColor: Colors.black,
                     ),
                     onPressed: onFertig,
-                    child: const Text('Fertig'),
+                    // Eingemessen: Mit dem Auflegen ist die Kurz-Erfassung
+                    // fertig.
+                    child: Text(
+                      plan?.nurZeiten ?? false ? 'Aufgelegt' : 'Fertig',
+                    ),
                   )
                 else
                   FilledButton.icon(

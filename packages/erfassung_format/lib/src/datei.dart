@@ -12,7 +12,11 @@ const String kFormatName = 'planer-erfassung';
 /// 3 → ein Ergebnis kann Maschinen in Prozessketten hinzufügen und
 ///     entfernen
 /// 4 → eine Produktion kann das Ende an der Verpackung tragen
-const int kFormatVersion = 4;
+/// 5 → eine Produktion kann eine Kurz-Erfassung sein (nur Zeiten)
+const int kFormatVersion = 5;
+
+/// Die Fassung mit dem Ende an der Verpackung, aber ohne Kurz-Erfassung.
+const int kFormatVersionMitVpk = 4;
 
 /// Die Fassung mit geänderten Prozessketten, aber ohne Ende an der
 /// Verpackung.

@@ -3,6 +3,12 @@ import 'package:uuid/uuid.dart';
 
 import '../database/database.dart';
 
+/// `quelle` einer Kurz-Erfassung: nur Start und „Aufgelegt fertig" eines
+/// eingemessenen Artikels, ohne Rohware. Sie zählt für die Dauer (Plan
+/// gegen Ist) und ob die Werte noch stimmen — nie für Ausbeute oder
+/// Leistung der Planung.
+const String kQuelleNurZeiten = 'zeiten';
+
 /// Was sich aus einer erfassten Produktion ableitet.
 class ProduktionsKennzahlen {
   const ProduktionsKennzahlen({
@@ -179,6 +185,42 @@ class ProduktionErfassenService {
             kgProStundeGegart: Value(k.kgProStundeGegart),
             notizen: Value(leerZuNull(notizen)),
             quelle: const Value('app'),
+          ),
+        );
+  }
+
+  /// Speichert eine Kurz-Erfassung: nur [startzeit] und [endzeit] (Ende
+  /// des Auflegens), ohne Mengen — mit `quelle = kQuelleNurZeiten`. Die
+  /// Produktion gilt damit als erfasst.
+  static Future<void> speichereZeiten({
+    required AppDatabase db,
+    required String productId,
+    required DateTime datum,
+    required String startzeit,
+    required String endzeit,
+    String? endeVpk,
+    String? notizen,
+  }) async {
+    final vpk = endeVpk?.trim();
+    final notiz = notizen?.trim();
+    await db.into(db.productionHistory).insert(
+          ProductionHistoryCompanion.insert(
+            id: const Uuid().v4(),
+            productId: productId,
+            datum: DateTime(datum.year, datum.month, datum.day),
+            startzeit: Value(startzeit.trim()),
+            endzeit: Value(endzeit.trim()),
+            endeVpk: Value(vpk == null || vpk.isEmpty ? null : vpk),
+            produktionszeitMinuten: Value(
+              produktionszeitMinuten(startzeit, endzeit),
+            ),
+            notizen: Value(
+              [
+                'Kurz-Erfassung (nur Zeiten)',
+                if (notiz != null && notiz.isNotEmpty) notiz,
+              ].join(' · '),
+            ),
+            quelle: const Value(kQuelleNurZeiten),
           ),
         );
   }

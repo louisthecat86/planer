@@ -68,8 +68,10 @@ class _ErfassenSeiteState extends State<ErfassenSeite>
 
   String _zahl(double? v) => v == null ? '' : eingabeText(v);
 
+  // Nach einer Kurz-Erfassung steht dort nur die geplante Rohware —
+  // gewogen wurde nichts. Wer jetzt voll erfasst, trägt sie selbst ein.
   late final _roh = TextEditingController(
-    text: _entwurf?.roh ?? _zahl(_alt?.rohKg),
+    text: _entwurf?.roh ?? _zahl(_alt?.nurZeiten ?? false ? null : _alt?.rohKg),
   );
   late final _fleisch = TextEditingController(
     text: _entwurf?.fleisch ?? _zahl(_alt?.fleischKg),

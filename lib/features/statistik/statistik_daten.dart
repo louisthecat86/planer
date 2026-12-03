@@ -605,7 +605,15 @@ class ErfassteProduktion {
           (roh != null && roh > 0 && h.kgFertigware != null),
       minuten: roh != null && roh.isFinite && roh > 0
           ? produktionsMinutenVon(h, roh)
-          : null,
+          // Kurz-Erfassung: nur die Zeiten — sie zählen für die Dauer.
+          : h.quelle == kQuelleNurZeiten
+              ? _nurPositiv(
+                  ProduktionErfassenService.produktionszeitMinuten(
+                    h.startzeit,
+                    h.endzeit,
+                  ),
+                )
+              : null,
       nachlaufMinuten: nachlaufMinutenVon(h.endzeit, h.endeVpk),
     );
   }
@@ -639,6 +647,8 @@ class ErfassteProduktion {
     return kg / m * 60;
   }
 }
+
+double? _nurPositiv(double? m) => m != null && m > 0 ? m : null;
 
 /// Eine Karte im Board — für die Planerfüllung und Plan gegen Ist.
 class PlanKarte {

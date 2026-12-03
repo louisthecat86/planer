@@ -855,4 +855,99 @@ void main() {
         ErfassungsErgebnis.ausText(s.ergebnis(jetzt)!.alsText()).werte.single;
     expect((w.anlage, w.nummer), (schritt.anlage, 2));
   });
+
+  group('Kurz-Erfassung', () {
+    ErfassungsPaket paket() => ErfassungsPaket(
+          id: 'paket-kurz',
+          erstellt: DateTime(2026, 11, 9, 17, 45),
+          von: DateTime(2026, 11, 9),
+          bis: DateTime(2026, 11, 15),
+          produktionen: [
+            PaketProduktion(
+              id: 'k1',
+              artikelId: 'a1',
+              artikelnummer: '4711',
+              artikel: 'Grillwurst',
+              datum: DateTime(2026, 11, 10),
+              abteilung: 'bratstrasse',
+              abteilungName: 'Bratstraße',
+              rohKg: 1200,
+              art: ErfassungsArt.nurZeiten,
+            ),
+            PaketProduktion(
+              id: 'k2',
+              artikelId: 'a2',
+              artikelnummer: '4712',
+              artikel: 'Kochschinken',
+              datum: DateTime(2026, 11, 10),
+              abteilung: 'bratstrasse',
+              abteilungName: 'Bratstraße',
+              rohKg: 800,
+              art: ErfassungsArt.stichprobe,
+            ),
+          ],
+        );
+
+    test('die Art geht mit dem Paket hin und zurück', () {
+      final p = ErfassungsPaket.ausText(paket().alsText());
+      expect(
+        [for (final x in p.produktionen) x.art],
+        [ErfassungsArt.nurZeiten, ErfassungsArt.stichprobe],
+      );
+      expect(p.produktionen.first.nurZeiten, isTrue);
+      // Ohne Angabe — ein Paket aus einem älteren Planer: voll.
+      expect(
+        beispielPaket().produktionen.map((x) => x.art).toSet(),
+        {ErfassungsArt.voll},
+      );
+      expect(ErfassungsArt.aus('unbekannt'), ErfassungsArt.voll);
+    });
+
+    test('gestartet, aufgelegt — erfasst mit den Zeiten', () {
+      final s = Erfassungsstand()..paketOeffnen(paket());
+      // Ohne Start geht es nicht.
+      expect(s.zeitenErfassen(produktionId: 'k1', jetzt: jetzt), isFalse);
+      s.produktionStarten(
+        produktionId: 'k1',
+        artikelId: 'a1',
+        artikel: 'Grillwurst',
+        jetzt: DateTime(2026, 11, 10, 6, 5),
+      );
+      expect(
+        s.zeitenErfassen(
+          produktionId: 'k1',
+          jetzt: DateTime(2026, 11, 10, 8, 35),
+        ),
+        isTrue,
+      );
+      final e = s.produktionen['k1']!;
+      expect(e.nurZeiten, isTrue);
+      expect((e.start, e.ende), ('06:05', '08:35'));
+      expect(e.fertigKg, isNull);
+      expect(s.entwuerfe, isEmpty);
+      expect(s.ungesichert, isTrue);
+
+      // Im Ergebnis gekennzeichnet — und so wieder gelesen.
+      final zurueck = ErfassungsErgebnis.ausJson(
+        jsonDecode(jsonEncode(s.ergebnis(jetzt)!.toJson()))
+            as Map<String, dynamic>,
+      );
+      expect(zurueck.produktionen.single.nurZeiten, isTrue);
+      // Eine neuere Fassung: Ein älterer Planer liest sie nicht, statt die
+      // geplante Rohware als gewogene einzutragen.
+      expect(
+        (jsonDecode(s.ergebnis(jetzt)!.alsText()) as Map)['version'],
+        kFormatVersion,
+      );
+
+      // Eine Stichprobe ist voll zu erfassen — kein Kurz-Weg.
+      s.produktionStarten(
+        produktionId: 'k2',
+        artikelId: 'a2',
+        artikel: 'Kochschinken',
+        jetzt: DateTime(2026, 11, 10, 9),
+      );
+      expect(s.zeitenErfassen(produktionId: 'k2', jetzt: jetzt), isFalse);
+    });
+  });
 }

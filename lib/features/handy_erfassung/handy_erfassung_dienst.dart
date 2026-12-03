@@ -427,8 +427,8 @@ class HandyErfassungDienst {
     return hmacSha256(geheimnis, utf8.encode('ergebnis:$paketId'));
   }
 
-  /// Das Paket fürs Handy: die noch nicht erfassten Produktionen, die zu
-  /// erfassen sind ([GeplanteProduktion.pflicht]), von
+  /// Das Paket fürs Handy: die noch nicht erfassten Produktionen — je mit
+  /// ihrer [ErfassungsArt] ([GeplanteProduktion.pflicht]) — von
   /// [von] bis einschließlich [bis] und die Maschineneinstellungen aller
   /// Artikel mit Prozesskette — mit [nurGeplante] nur die der geplanten
   /// Produktionen: viel kleiner, etwa für den Weg per QR-Code.
@@ -440,19 +440,13 @@ class HandyErfassungDienst {
   }) async {
     final erster = _tag(von);
     final letzter = _tag(bis);
-    // Aufs Handy kommt, was zu erfassen ist — Produktionen eingemessener
-    // Artikel nur als Stichprobe.
-    final geplant = {
-      for (final e in (await geplanteProduktionenLaden(
-        _db,
-        erster,
-        DateTime(letzter.year, letzter.month, letzter.day + 1),
-      ))
-          .entries)
-        if (e.value.where((g) => g.pflicht).toList() case final liste
-            when liste.isNotEmpty)
-          e.key: liste,
-    };
+    // Alles Geplante kommt aufs Handy — mit der Art: voll, als Stichprobe
+    // oder, bei eingemessenen Artikeln, nur die Zeiten (freiwillig).
+    final geplant = await geplanteProduktionenLaden(
+      _db,
+      erster,
+      DateTime(letzter.year, letzter.month, letzter.day + 1),
+    );
     final tage = geplant.keys.toList()..sort();
     final ids = {
       for (final liste in geplant.values)
@@ -485,6 +479,11 @@ class HandyErfassungDienst {
               rohKg: g.rohKg,
               fleischKg: g.fleischKg,
               fertigKg: g.fertigKg,
+              art: g.stichprobe
+                  ? ErfassungsArt.stichprobe
+                  : g.pflicht
+                      ? ErfassungsArt.voll
+                      : ErfassungsArt.nurZeiten,
             ),
       ],
       artikel: [
@@ -839,11 +838,16 @@ class HandyErfassungDienst {
         );
         continue;
       }
-      final fehler = produktionFehler(
-        rohKg: e.rohKg,
-        fleischKg: e.fleischKg,
-        fertigKg: e.fertigKg,
-      );
+      // Kurz-Erfassung: Es zählen nur die Zeiten — beide müssen da sein.
+      final fehler = e.nurZeiten
+          ? (e.start == null || e.ende == null
+              ? 'Kurz-Erfassung ohne Start oder Ende.'
+              : null)
+          : produktionFehler(
+              rohKg: e.rohKg,
+              fleischKg: e.fleischKg,
+              fertigKg: e.fertigKg,
+            );
       if (fehler != null) {
         produktionen.add(
           ProduktionVorschau(
@@ -1350,6 +1354,19 @@ class HandyErfassungDienst {
       for (final x in produktionen) {
         if (!x.moeglich) continue;
         final e = x.erfasst;
+        if (e.nurZeiten) {
+          await ProduktionErfassenService.speichereZeiten(
+            db: _db,
+            productId: e.artikelId,
+            datum: e.datum,
+            startzeit: e.start!,
+            endzeit: e.ende!,
+            endeVpk: e.endeVpk,
+            notizen: e.notiz,
+          );
+          p++;
+          continue;
+        }
         await ProduktionErfassenService.speichere(
           db: _db,
           productId: e.artikelId,

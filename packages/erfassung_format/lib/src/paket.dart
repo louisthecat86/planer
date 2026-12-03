@@ -147,6 +147,34 @@ class ErfassungsPaket {
   }
 }
 
+/// Wie eine Produktion zu erfassen ist. Der Planer entscheidet das
+/// (Einmessen, siehe dort einmessung.dart).
+enum ErfassungsArt {
+  /// Voll: Rohware, Fertigware und Zeiten — der Artikel wird eingemessen.
+  voll('voll'),
+
+  /// Voll, als Stichprobe: Der Artikel ist eingemessen, diese Produktion
+  /// prüft, ob seine Werte noch stimmen.
+  stichprobe('stichprobe'),
+
+  /// Nur Zeiten, freiwillig: Der Artikel ist eingemessen. „Gestartet" und
+  /// „Aufgelegt fertig" reichen — voll erfassen darf man trotzdem.
+  nurZeiten('zeiten');
+
+  const ErfassungsArt(this.schluessel);
+
+  final String schluessel;
+
+  /// Aus dem Schlüssel — Unbekanntes und Fehlendes (ein Paket aus einem
+  /// älteren Planer) gilt als [voll].
+  static ErfassungsArt aus(String? schluessel) {
+    for (final a in values) {
+      if (a.schluessel == schluessel) return a;
+    }
+    return voll;
+  }
+}
+
 /// Eine geplante Produktion, die noch nicht erfasst ist — die Wurzel
 /// ihrer Kette, wie in der Produktionserfassung des Planers.
 class PaketProduktion {
@@ -163,6 +191,7 @@ class PaketProduktion {
     this.start,
     this.fleischKg,
     this.fertigKg,
+    this.art = ErfassungsArt.voll,
   });
 
   /// Der Auftrag (Wurzel der Kette) im Planer.
@@ -190,6 +219,12 @@ class PaketProduktion {
   final double? fleischKg;
   final double? fertigKg;
 
+  /// Wie sie zu erfassen ist.
+  final ErfassungsArt art;
+
+  /// Nur „Gestartet" und „Aufgelegt fertig" — freiwillig.
+  bool get nurZeiten => art == ErfassungsArt.nurZeiten;
+
   JsonObjekt toJson() => {
         'id': id,
         'artikelId': artikelId,
@@ -203,6 +238,7 @@ class PaketProduktion {
         'rohKg': rohKg,
         if (fleischKg != null) 'fleischKg': fleischKg,
         if (fertigKg != null) 'fertigKg': fertigKg,
+        if (art != ErfassungsArt.voll) 'art': art.schluessel,
       };
 
   static PaketProduktion ausJson(JsonObjekt j) {
@@ -220,6 +256,7 @@ class PaketProduktion {
       rohKg: jsonZahl(j, 'rohKg', wo),
       fleischKg: jsonZahlOder(j, 'fleischKg'),
       fertigKg: jsonZahlOder(j, 'fertigKg'),
+      art: ErfassungsArt.aus(jsonTextOder(j, 'art')),
     );
   }
 }

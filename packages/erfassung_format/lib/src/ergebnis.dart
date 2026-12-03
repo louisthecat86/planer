@@ -55,15 +55,18 @@ class ErfassungsErgebnis {
   }
 
   JsonObjekt toJson() => {
-        // Mit Fotos, geänderten Ketten oder einem Ende an der Verpackung
-        // eine neuere Fassung: Ein Planer auf älterem Stand sagt dann,
-        // dass er die Datei nicht liest — statt etwas stillschweigend
-        // wegzulassen.
+        // Mit Fotos, geänderten Ketten, einem Ende an der Verpackung oder
+        // einer Kurz-Erfassung eine neuere Fassung: Ein Planer auf älterem
+        // Stand sagt dann, dass er die Datei nicht liest — statt etwas
+        // stillschweigend wegzulassen. Eine Kurz-Erfassung trüge dort die
+        // geplante Rohware als gewogene ein.
         ...dateiKopf(
           DateiArt.ergebnis,
-          version: produktionen.any((p) => p.endeVpk != null)
+          version: produktionen.any((p) => p.nurZeiten)
               ? kFormatVersion
-              : hatKettenAenderungen
+              : produktionen.any((p) => p.endeVpk != null)
+                  ? kFormatVersionMitVpk
+                  : hatKettenAenderungen
                   ? kFormatVersionMitKetten
                   : fotos.isEmpty
                       ? kFormatVersionOhneFotos
@@ -158,6 +161,7 @@ class ErfassteProduktion {
     this.charge,
     this.kuerzel,
     this.bemerkung,
+    this.nurZeiten = false,
   });
 
   /// Der Auftrag (Wurzel der Kette) aus dem Paket.
@@ -186,6 +190,11 @@ class ErfassteProduktion {
   final String? bemerkung;
 
   final DateTime erfasstAm;
+
+  /// Kurz-Erfassung eines eingemessenen Artikels: nur [start] und [ende]
+  /// zählen. [rohKg] ist dann die geplante Rohware — gewogen wurde nichts,
+  /// und der Planer trägt sie nicht als Rohware ein.
+  final bool nurZeiten;
 
   /// Die Notiz, wie sie im Planer an der Produktion steht: Bemerkung,
   /// Charge und wer erfasst hat.
@@ -220,6 +229,7 @@ class ErfassteProduktion {
         if (charge != null) 'charge': charge,
         if (kuerzel != null) 'kuerzel': kuerzel,
         if (bemerkung != null) 'bemerkung': bemerkung,
+        if (nurZeiten) 'nurZeiten': true,
         'erfasstAm': erfasstAm.toIso8601String(),
       };
 
@@ -240,6 +250,7 @@ class ErfassteProduktion {
       kuerzel: jsonTextOder(j, 'kuerzel'),
       bemerkung: jsonTextOder(j, 'bemerkung'),
       erfasstAm: jsonZeitpunkt(j, 'erfasstAm', wo),
+      nurZeiten: j['nurZeiten'] == true,
     );
   }
 }

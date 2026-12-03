@@ -593,7 +593,10 @@ class _HandyErfassungScreenState extends ConsumerState<HandyErfassungScreen> {
   }
 
   static String _produktionText(ErfassteProduktion e) => [
-        'Rohware ${Format.kg(e.rohKg)}',
+        if (e.nurZeiten)
+          'Kurz-Erfassung (nur Zeiten)'
+        else
+          'Rohware ${Format.kg(e.rohKg)}',
         if (e.fleischKg != null) 'davon Fleisch ${Format.kg(e.fleischKg!)}',
         if (e.fertigKg != null) 'Fertigware ${Format.kg(e.fertigKg!)}',
         if (e.start != null || e.ende != null)

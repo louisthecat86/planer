@@ -785,6 +785,16 @@ ist er **eingemessen**, und nur noch Stichproben sind zu erfassen:
   im Artikel oder in der Artikelstatistik, etwa nach einem Umbau der Anlage.
   Dann zählen nur noch Erfassungen ab diesem Tag. „Leistung anpassen" setzt
   nichts zurück.
+- **Kurz-Erfassung auf dem Handy**: Produktionen eingemessener Artikel, die
+  keine Stichprobe sind, gehen als „nur Zeiten" aufs Handy und stehen dort
+  unter „Nur Zeiten · freiwillig". „Start" und „Aufgelegt" reichen — ohne
+  Formular. Wer will, tippt die Karte an und erfasst trotzdem voll. Die
+  Kurz-Erfassung steht in der Historie ohne Mengen (Quelle „zeiten") und
+  zählt nie für Ausbeute oder Leistung der Planung, nur für die Dauer in
+  Plan gegen Ist. Weicht ihre Dauer zweimal in Folge um mehr als 20 % von
+  der erwarteten ab (geplante Rohware ÷ eingemessene Leistung), wird neu
+  eingemessen. Ein Ergebnis mit Kurz-Erfassung hat Fassung 5 des Formats —
+  ein älterer Planer liest es nicht.
 - **Im Board** steht an jeder Karte einer Produktion, die eine Stichprobe
   ist, „Stichprobe", und bei Artikeln im Einmessen der Stand („Einmessen
   4/10") — bis die Produktion erfasst ist.
@@ -956,7 +966,8 @@ gezeigte Woche oder den gezeigten Tag, per QR-Code oder als Datei
 Das Austauschformat liegt als eigenes Paket in `packages/erfassung_format/`
 und wird von Planer und App benutzt — so passen beide zusammen. Ein Ergebnis
 mit Fotos trägt die Fassung 2, eines mit geänderten Prozessketten die
-Fassung 3; ein Planer auf älterem Stand sagt dann, dass er die Datei nicht
+Fassung 3, eines mit dem Ende an der Verpackung die Fassung 4 und eines mit
+Kurz-Erfassung die Fassung 5; ein Planer auf älterem Stand sagt dann, dass er die Datei nicht
 liest, statt etwas wegzulassen. Ein Paket aus einem älteren Planer hat
 keinen Maschinenkatalog — „Maschine hinzufügen" sagt dann, dass ein neues
 Paket nötig ist.
