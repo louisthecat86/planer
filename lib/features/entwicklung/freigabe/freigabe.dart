@@ -7,6 +7,7 @@ import '../../../core/constants/product_groups.dart';
 import '../../../core/database/database.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/services/prozesskette_service.dart';
+import '../../erfassung/einmessung.dart' show neuEinmessenSetzen;
 import '../../whiteboard/whiteboard_provider.dart' show ausbeuteAusProduktionen;
 import '../daten/entwicklung_repository.dart';
 import '../entwicklung_format.dart';
@@ -432,6 +433,9 @@ class FreigabeDienst {
                 : (gruppe.present ? const Value(true) : const Value.absent()),
           ),
         );
+        // Neue Freigabe, neue Rezeptur: Der Artikel wird neu eingemessen —
+        // die Erfassungen davor gelten für die alte.
+        await neuEinmessenSetzen(_db, artikelId, jetzt);
       }
 
       // Geht das Projekt damit in Produktion, hält der Meilenstein den

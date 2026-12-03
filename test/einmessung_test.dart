@@ -271,6 +271,30 @@ void main() {
       expect(danach.standVon('p1').stichproben, 1);
     });
 
+    test('neu einmessen setzen und zurücknehmen', () async {
+      await einmessen();
+      expect((await einmessLageLaden(db)).eingemessen('p1'), isTrue);
+
+      final vorher =
+          await neuEinmessenSetzen(db, 'p1', DateTime(2026, 10, 1, 14, 30));
+      expect(vorher, isNull);
+      expect(await einmessenNeuAbLaden(db), {'p1': DateTime(2026, 10)});
+      final neu = (await einmessLageLaden(db)).standVon('p1');
+      expect(neu.eingemessen, isFalse);
+      expect(neu.anzahl, 0);
+      expect(neu.neuAb, DateTime(2026, 10));
+      expect(einmessText(neu), contains('Seit 01.10.2026 wird neu'));
+
+      // Ein zweiter Artikel bleibt unberührt, das Zurücknehmen auch.
+      await neuEinmessenSetzen(db, 'p2', DateTime(2026, 10, 2));
+      expect(
+        await neuEinmessenSetzen(db, 'p1', vorher),
+        DateTime(2026, 10),
+      );
+      expect(await einmessenNeuAbLaden(db), {'p2': DateTime(2026, 10, 2)});
+      expect((await einmessLageLaden(db)).eingemessen('p1'), isTrue);
+    });
+
     test('neu einmessen ab: ältere Erfassungen zählen nicht', () async {
       await einmessen();
       await db.into(db.appSettings).insert(

@@ -95,6 +95,7 @@ class EinmessStand {
     this.stichproben = 0,
     this.letzteVolle,
     this.abweichungAm,
+    this.neuAb,
   });
 
   /// Noch keine brauchbare Erfassung.
@@ -126,6 +127,25 @@ class EinmessStand {
   /// Wann zuletzt eine Erfassung so weit abwich, dass neu eingemessen wird
   /// — null, wenn das nie geschah.
   final DateTime? abweichungAm;
+
+  /// Ab diesem Tag wird von Hand oder nach einer Freigabe neu eingemessen
+  /// — Erfassungen davor zählen nicht. null: nie.
+  final DateTime? neuAb;
+
+  /// Derselbe Stand mit [neuAb].
+  EinmessStand mitNeuAb(DateTime? tag) => EinmessStand(
+        eingemessen: eingemessen,
+        anzahl: anzahl,
+        seit: seit,
+        leistungKgH: leistungKgH,
+        ausbeute: ausbeute,
+        streuungLeistung: streuungLeistung,
+        streuungAusbeute: streuungAusbeute,
+        stichproben: stichproben,
+        letzteVolle: letzteVolle,
+        abweichungAm: abweichungAm,
+        neuAb: tag,
+      );
 
   /// Wie viele brauchbare Erfassungen noch fehlen.
   int get fehlen => math.max(0, kEinmessenAnzahl - anzahl);
@@ -242,12 +262,13 @@ EinmessStand einmessStandAusHistorie(
   DateTime? neuAb,
 }) {
   final ab = neuAb == null ? null : tagOhneZeit(neuAb);
-  return einmessStandAus([
+  final stand = einmessStandAus([
     for (final h in historie)
       if (einmessWertAus(h) case final w?
           when ab == null || !w.datum.isBefore(ab))
         w,
   ]);
+  return ab == null ? stand : stand.mitNeuAb(ab);
 }
 
 /// Eine stabile Zahl aus [text] (FNV-1a, 32 Bit) — auf jedem Gerät und
@@ -372,6 +393,39 @@ Future<Map<String, DateTime>> einmessenNeuAbLaden(AppDatabase db) async {
   return einmessenNeuAbAusText(zeile?.value);
 }
 
+String _tagText(DateTime d) => '${d.year.toString().padLeft(4, '0')}-'
+    '${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+/// [productId] wird ab [ab] neu eingemessen: Erfassungen davor zählen
+/// fürs Einmessen nicht mehr. null nimmt das zurück. Gibt den vorigen Tag
+/// zurück — für „Rückgängig".
+///
+/// Von Hand („Neu einmessen") und bei jeder neuen Freigabe aus der
+/// Produktentwicklung.
+Future<DateTime?> neuEinmessenSetzen(
+  AppDatabase db,
+  String productId,
+  DateTime? ab,
+) async {
+  final alle = {...await einmessenNeuAbLaden(db)};
+  final vorher = alle[productId];
+  if (ab == null) {
+    alle.remove(productId);
+  } else {
+    alle[productId] = tagOhneZeit(ab);
+  }
+  await db.into(db.appSettings).insertOnConflictUpdate(
+        AppSettingsCompanion.insert(
+          key: kEinmessenNeuAbSchluessel,
+          value: jsonEncode({
+            for (final e in alle.entries) e.key: _tagText(e.value),
+          }),
+          updatedAt: Value(DateTime.now()),
+        ),
+      );
+  return vorher;
+}
+
 /// Die Lage aus der Datenbank. Wer die ganze Historie schon geladen hat,
 /// gibt sie mit [historie] mit.
 Future<EinmessLage> einmessLageLaden(
@@ -413,6 +467,10 @@ Future<EinmessLage> einmessLageLaden(
 String einmessText(EinmessStand s) {
   String p(double? a) => a == null ? '—' : Format.prozent(a, nachkomma: 0);
   final grenze = p(kEinmessenStreuung);
+  final neu = s.neuAb == null
+      ? ''
+      : ' Seit ${Format.datum(s.neuAb!)} wird neu eingemessen — ältere '
+          'Erfassungen zählen nicht mehr.';
   final abweichung = s.abweichungAm == null
       ? ''
       : ' Am ${Format.datum(s.abweichungAm!)} wich eine Erfassung um mehr '
@@ -440,17 +498,17 @@ String einmessText(EinmessStand s) {
     return 'Noch keine volle Erfassung (Rohware, Fertigware und Zeit). Nach '
         '$kEinmessenAnzahl Erfassungen, die bei Leistung und Ausbeute um '
         'höchstens $grenze streuen, ist der Artikel eingemessen und muss '
-        'nur noch als Stichprobe erfasst werden.';
+        'nur noch als Stichprobe erfasst werden.$neu';
   }
   if (s.streutZuSehr) {
     return 'Die letzten $kEinmessenAnzahl Erfassungen streuen zu sehr: '
         'Leistung ${p(s.streuungLeistung)}, Ausbeute '
         '${p(s.streuungAusbeute)} — erlaubt sind $grenze. Weiter voll '
         'erfassen; sobald $kEinmessenAnzahl Erfassungen in Folge ruhig '
-        'genug sind, ist der Artikel eingemessen.$abweichung';
+        'genug sind, ist der Artikel eingemessen.$abweichung$neu';
   }
   return 'Einmessen: ${s.anzahl} von $kEinmessenAnzahl vollen Erfassungen '
       '(Rohware, Fertigware und Zeit). Noch ${s.fehlen}, dann ist der '
       'Artikel eingemessen, wenn die Werte um höchstens $grenze '
-      'streuen.$abweichung';
+      'streuen.$abweichung$neu';
 }

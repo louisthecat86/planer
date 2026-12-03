@@ -48,7 +48,12 @@ class _ProductionTab extends ConsumerWidget {
             _KennzahlenCard(rows: rows),
             const SizedBox(height: 12),
             if (einmessung != null) ...[
-              EinmessBereich(stand: einmessung),
+              EinmessBereich(
+                stand: einmessung,
+                productId: productId,
+                nachAenderung: (c) =>
+                    c.invalidate(einmessStandProvider(productId)),
+              ),
               const SizedBox(height: 12),
             ],
             Bereich(

@@ -138,7 +138,11 @@ class _Inhalt extends StatelessWidget {
         const SizedBox(height: 10),
         _Kopfzahlen(stat: s),
         const SizedBox(height: 12),
-        EinmessBereich(stand: s.einmessung),
+        EinmessBereich(
+          stand: s.einmessung,
+          productId: s.artikel.id,
+          nachAenderung: (c) => c.invalidate(statistikProvider(zeitraum)),
+        ),
         const SizedBox(height: 12),
         _PlanungBereich(stat: s, zeitraum: zeitraum),
         ..._diagramme(context, s),

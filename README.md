@@ -780,7 +780,14 @@ ist er **eingemessen**, und nur noch Stichproben sind zu erfassen:
   hängt fest an der Produktion und ändert sich nicht.
 - **Neu eingemessen** wird, wenn eine volle Erfassung um mehr als 20 % von
   den eingemessenen Werten abweicht. Diese Erfassung ist die erste der neuen
-  Reihe.
+  Reihe. Außerdem nach jeder neuen Freigabe aus der Produktentwicklung für
+  einen vorhandenen Artikel (neue Rezeptur) und von Hand mit „Neu einmessen"
+  im Artikel oder in der Artikelstatistik, etwa nach einem Umbau der Anlage.
+  Dann zählen nur noch Erfassungen ab diesem Tag. „Leistung anpassen" setzt
+  nichts zurück.
+- **Im Board** steht an jeder Karte einer Produktion, die eine Stichprobe
+  ist, „Stichprobe", und bei Artikeln im Einmessen der Stand („Einmessen
+  4/10") — bis die Produktion erfasst ist.
 - Eine Regel für alle Stellen: Zu erfassen ist eine Produktion, wenn ihr
   Artikel im Einmessen ist oder sie eine Stichprobe ist. Danach richten sich
   die Produktionserfassung („durch Einmessen erledigt"), die Erfassungsliste

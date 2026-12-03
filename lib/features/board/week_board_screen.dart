@@ -21,6 +21,7 @@ import '../../core/services/week_snapshot_service.dart'
 import '../../core/theme/app_stil.dart';
 import '../../core/ui/bausteine.dart';
 import '../bedarf/bedarf_screen.dart';
+import '../erfassung/einmess_bereich.dart' show einmessLageProvider;
 import '../whiteboard/task_detail_sheet.dart';
 import '../whiteboard/whiteboard_provider.dart';
 import '../handy_erfassung/aufs_handy.dart';
@@ -1600,7 +1601,7 @@ class _AuftragsKarte extends StatelessWidget {
   }
 }
 
-class _KartenInhalt extends StatelessWidget {
+class _KartenInhalt extends ConsumerWidget {
   const _KartenInhalt({
     required this.task,
     this.dragging = false,
@@ -1617,9 +1618,23 @@ class _KartenInhalt extends StatelessWidget {
   final VoidCallback? onHaken;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final kette = _kettenFarbe(task.kettenId, theme.brightness);
+    // Einmessen: Ist die Produktion eine Stichprobe oder ihr Artikel noch
+    // im Einmessen, steht es an jeder Karte der Kette — bis sie erfasst
+    // ist. Gezählt wird je Produktion, also an der Kette.
+    final lage = ref.watch(einmessLageProvider).valueOrNull;
+    final offen = task.erledigt != Erledigt.erfasst;
+    final stichprobe = offen &&
+        lage != null &&
+        lage.stichprobe(task.kettenId, task.productId);
+    final einmessen =
+        offen && lage != null && !lage.eingemessen(task.productId)
+            ? lage.standVon(task.productId)
+            : null;
+    const stichprobeHinweis = 'Stichprobe: Der Artikel ist eingemessen, '
+        'diese Produktion bitte voll erfassen.';
     // Erledigt: blassgrün hinterlegt und grün umrandet — so sieht man in
     // der ganzen Woche auf einen Blick, was schon durch ist.
     final erledigt = task.erledigt != null;
@@ -1671,6 +1686,18 @@ class _KartenInhalt extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
+              if (stichprobe) ...[
+                const SizedBox(width: 4),
+                Tooltip(
+                  message: stichprobeHinweis,
+                  child: Icon(
+                    Icons.casino_outlined,
+                    key: const ValueKey('karte-stichprobe'),
+                    size: 13,
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+              ],
               const SizedBox(width: 6),
               Text(
                 '${_fmtKg(task.mengeKg)}kg·'
@@ -1772,6 +1799,33 @@ class _KartenInhalt extends StatelessWidget {
                                   color: theme.colorScheme.onSurfaceVariant,
                                 ),
                               ),
+                              if (stichprobe) ...[
+                                const SizedBox(height: 4),
+                                const StatusMarke(
+                                  'Stichprobe',
+                                  key: ValueKey('karte-stichprobe'),
+                                  art: StatusArt.info,
+                                  icon: Icons.casino_outlined,
+                                  hinweis: stichprobeHinweis,
+                                ),
+                              ] else if (einmessen != null) ...[
+                                const SizedBox(height: 2),
+                                Tooltip(
+                                  message: 'Bis der Artikel eingemessen ist, '
+                                      'jede Produktion voll erfassen.',
+                                  child: Text(
+                                    einmessen.kurztext,
+                                    key: const ValueKey('karte-einmessen'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      color:
+                                          theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),
