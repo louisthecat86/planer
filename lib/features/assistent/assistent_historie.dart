@@ -92,12 +92,10 @@ List<ArtikelRhythmus> rhythmusAus(
     if (!artikel.containsKey(p.productId)) continue;
     (tage[p.productId] ??= <DateTime>{}).add(d);
     final fertig = p.kgFertigware;
-    final roh = p.kgRohware;
+    // Eingemessene Artikel ohne Wiegen: die geplante Rohware.
     final kg = fertig != null && fertig.isFinite && fertig > 0
         ? fertig
-        : roh != null && roh.isFinite && roh > 0
-            ? roh
-            : 0.0;
+        : p.kgMenge ?? 0.0;
     menge[p.productId] = (menge[p.productId] ?? 0) + kg;
   }
   final liste = <ArtikelRhythmus>[];

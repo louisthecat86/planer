@@ -187,7 +187,11 @@ class _Kopfzahlen extends StatelessWidget {
         _Zahl(
           titel: 'Rohware',
           wert: Format.kg(s.rohKg),
-          unter: s.fertigKg > 0 ? 'Fertigware ${Format.kg(s.fertigKg)}' : null,
+          unter: s.rohKgGeplant > 0
+              ? 'davon ${Format.kg(s.rohKgGeplant)} geplant, nicht gewogen'
+              : s.fertigKg > 0
+                  ? 'Fertigware ${Format.kg(s.fertigKg)}'
+                  : null,
         ),
         _Zahl(
           titel: 'Ø Ausbeute',

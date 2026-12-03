@@ -93,8 +93,10 @@ Future<List<ArtikelRhythmus>> _rhythmus(
 ) async {
   final daten = await _historie(ref, tage);
   final bis = tagOhneZeit(heute);
+  // Auch abgehakte Produktionen eingemessener Artikel: Sie liefen, nur
+  // gewogen wurde nichts.
   return rhythmusAus(
-    daten.produktionen,
+    daten.mengen,
     daten.artikel,
     von: tagPlus(bis, -tage),
     bisExkl: bis,

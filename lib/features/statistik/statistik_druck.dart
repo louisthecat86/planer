@@ -1417,7 +1417,7 @@ class _Statistik {
         ? 'Rohware aus den erfassten Produktionen'
         : 'Rohware · Artikel mit Schritt in ${gewaehlt.anzeigeName}';
     final m = werteProduktmixAus(
-      daten.produktionen,
+      daten.mengen,
       daten.artikel,
       spanne,
       abteilung: gewaehlt,
@@ -1506,6 +1506,11 @@ class _Statistik {
             m.produktionen == 1 ? 'Produktion' : 'Produktionen',
           ),
           DruckKennzahl('${m.artikelAnzahl}', 'Artikel'),
+          if (m.kgGeplant > 0)
+            DruckKennzahl(
+              Format.kg(m.kgGeplant),
+              'davon geplant, nicht gewogen',
+            ),
         ]),
       ]),
       abschnitt(

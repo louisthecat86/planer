@@ -81,6 +81,8 @@ class ArtikelStatistik {
     required this.produktionsTage,
     required this.rohKg,
     required this.fertigKg,
+    this.rohKgGeplant = 0,
+    this.geplant = const [],
     required this.planIst,
     required this.mengeJeMonat,
     this.ausbeute,
@@ -104,8 +106,16 @@ class ArtikelStatistik {
 
   /// Tage mit mindestens einer Produktion.
   final int produktionsTage;
+  /// Rohware — bei eingemessenen Produktionen ohne Wiegen die geplante.
   final double rohKg;
   final double fertigKg;
+
+  /// Davon geplant, nicht gewogen ([ErfassteProduktion.kgGeplant]).
+  final double rohKgGeplant;
+
+  /// Abgehakte Produktionen ohne Erfassung, eingemessen
+  /// ([StatistikDaten.geplantProduziert]) — nur für Mengen und Tage.
+  final List<ErfassteProduktion> geplant;
 
   /// Ausbeute (Fertigware je Rohware, 0…1) über die Produktionen mit
   /// plausiblem Verlust.
@@ -166,12 +176,14 @@ class ArtikelStatistik {
           if (p.kgProStunde case final k?) (datum: p.datum, wert: k),
       ]);
 
-  /// Rohware je Produktion, die neuesten [kArtikelVerlaufMax].
-  List<ArtikelPunkt> get mengeVerlauf => _letzte([
-        for (final p in produktionen)
-          if (p.kgRohware case final r? when r.isFinite && r > 0)
-            (datum: p.datum, wert: r),
-      ]);
+  /// Rohware je Produktion, die neuesten [kArtikelVerlaufMax] — bei
+  /// eingemessenen ohne Wiegen die geplante.
+  List<ArtikelPunkt> get mengeVerlauf => _letzte(
+        [
+          for (final p in [...produktionen, ...geplant])
+            if (p.kgMenge case final r?) (datum: p.datum, wert: r),
+        ]..sort((a, b) => a.datum.compareTo(b.datum)),
+      );
 
   /// Die jüngste Ausbeute liegt spürbar neben der, mit der die Planung
   /// rechnet — positiv: besser.
@@ -232,8 +244,13 @@ ArtikelStatistik? werteArtikelAus(StatistikDaten daten, String productId) {
     for (final k in daten.karten)
       if (k.productId == productId) k,
   ];
+  final geplant = [
+    for (final p in daten.geplantProduziert)
+      if (p.productId == productId) p,
+  ];
 
   var roh = 0.0;
+  var rohGeplant = 0.0;
   var fertig = 0.0;
   var messKg = 0.0;
   var messMinuten = 0.0;
@@ -242,13 +259,17 @@ ArtikelStatistik? werteArtikelAus(StatistikDaten daten, String productId) {
   var ohneZeit = 0;
   final tage = <DateTime>{};
   final monate = <DateTime, double>{};
-  for (final p in prod) {
+  for (final p in [...prod, ...geplant]) {
     tage.add(tagOhneZeit(p.datum));
+    // Für Mengen: bei eingemessenen ohne Wiegen die geplante Rohware.
+    if (p.kgMenge case final kg?) {
+      roh += kg;
+      if (p.mengeGeplant) rohGeplant += kg;
+      final m = DateTime(p.datum.year, p.datum.month);
+      monate[m] = (monate[m] ?? 0) + kg;
+    }
     final r = p.kgRohware;
     if (r != null && r.isFinite && r > 0) {
-      roh += r;
-      final m = DateTime(p.datum.year, p.datum.month);
-      monate[m] = (monate[m] ?? 0) + r;
       final min = p.minuten;
       if (min == null) {
         ohneZeit++;
@@ -295,6 +316,8 @@ ArtikelStatistik? werteArtikelAus(StatistikDaten daten, String productId) {
     produktionen: prod,
     produktionsTage: tage.length,
     rohKg: roh,
+    rohKgGeplant: rohGeplant,
+    geplant: geplant,
     fertigKg: fertig,
     ausbeute: ArtikelWert.aus(verluste.map((v) => 1 - v)),
     ausbeutePlanung: ausbeuteDerLetzten(kLetzteProduktionen),

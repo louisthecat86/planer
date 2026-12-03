@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:erfassung_format/erfassung_format.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:produktion_planer/core/database/database.dart';
+import 'package:produktion_planer/core/services/erledigt_service.dart';
 import 'package:produktion_planer/core/services/produktion_erfassen_service.dart';
 import 'package:produktion_planer/features/erfassung/einmessung.dart';
 import 'package:produktion_planer/features/handy_erfassung/handy_erfassung_dienst.dart';
@@ -169,5 +170,71 @@ void main() {
     await kurz(DateTime(2026, 10, 5), '06:00', '08:00');
     await kurz(DateTime(2026, 10, 6), '06:00', '08:00');
     expect((await einmessLageLaden(db)).eingemessen('p1'), isTrue);
+  });
+
+  test('Statistik: geplante Rohware für Mengen, nie für die Ausbeute',
+      () async {
+    final ids = ohneZufall(3);
+    for (final (i, id) in ids.indexed) {
+      await plane(id, 'p1', DateTime(2026, 10, 5 + i));
+    }
+    // 5.: nur Zeiten. 6.: im Board abgehakt. 7.: weder noch.
+    await kurz(DateTime(2026, 10, 5), '06:00', '07:00');
+    await ErledigtService.abhaken(db, [ids[1]], erledigt: true);
+
+    final daten = await statistik.ladeStatistik(
+      db,
+      statistik.StatistikZeitraum.quartal,
+      heute: DateTime(2026, 10, 10),
+    );
+    final kurzeProduktion =
+        daten.produktionen.singleWhere((p) => p.nurZeiten);
+    expect(kurzeProduktion.kgRohware, isNull);
+    expect(kurzeProduktion.kgMenge, 100);
+    expect(kurzeProduktion.mengeGeplant, isTrue);
+    expect(kurzeProduktion.minuten, 60);
+
+    final abgehakt = daten.geplantProduziert.single;
+    expect(
+      (abgehakt.productId, abgehakt.datum, abgehakt.kgMenge),
+      ('p1', DateTime(2026, 10, 6), 100.0),
+    );
+    expect(abgehakt.nurAbgehakt, isTrue);
+
+    final mix = statistik.werteProduktmixAus(
+      daten.mengen,
+      daten.artikel,
+      daten.spanne,
+    );
+    expect(mix.kgGeplant, 200);
+    final gewogen = [
+      for (final p in daten.produktionen)
+        if (p.kgRohware != null) p.kgRohware!,
+    ].fold(0.0, (a, b) => a + b);
+    expect(mix.kgGesamt, gewogen + 200);
+
+    // Die Ausbeute zählt die Kurz-Erfassung nicht — auch nicht als
+    // „ohne Ausbeute".
+    final ausbeute = statistik.werteAusbeuteAus(
+      daten.produktionen,
+      daten.artikel,
+      daten.spanne,
+    );
+    expect(ausbeute.ohneAusbeute, 0);
+    expect(ausbeute.produktionen, ausbeute.gueltig);
+
+    // Ein Artikel im Einmessen bekommt nichts Geplantes: Dort fehlt die
+    // Erfassung wirklich.
+    await plane('w1', 'p2', DateTime(2026, 10, 6));
+    await ErledigtService.abhaken(db, ['w1'], erledigt: true);
+    final nochmal = await statistik.ladeStatistik(
+      db,
+      statistik.StatistikZeitraum.quartal,
+      heute: DateTime(2026, 10, 10),
+    );
+    expect(
+      nochmal.geplantProduziert.map((p) => p.productId),
+      ['p1'],
+    );
   });
 }

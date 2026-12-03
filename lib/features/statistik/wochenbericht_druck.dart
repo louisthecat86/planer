@@ -269,8 +269,12 @@ class _Bericht {
     ];
     final erledigt = wurzeln.where((k) => k.erledigt != null).length;
     final kg = wurzeln.fold<double>(0, (s, k) => s + (k.mengeKg ?? 0));
-    final roh =
-        daten.produktionen.fold<double>(0, (s, p) => s + (p.kgRohware ?? 0));
+    // Eingemessene Artikel ohne Wiegen: die geplante Rohware.
+    final roh = daten.mengen.fold<double>(0, (s, p) => s + (p.kgMenge ?? 0));
+    final geplant = daten.mengen.fold<double>(
+      0,
+      (s, p) => s + (p.mengeGeplant ? p.kgMenge ?? 0 : 0),
+    );
     return [
       druckKennzahlen([
         DruckKennzahl(
@@ -282,7 +286,9 @@ class _Bericht {
         if (kg > 0)
           DruckKennzahl(Format.kg(kg), 'Rohware geplant', betont: true),
         DruckKennzahl('${daten.produktionen.length}', 'erfasst'),
-        if (roh > 0) DruckKennzahl(Format.kg(roh), 'Rohware erfasst'),
+        if (roh > 0) DruckKennzahl(Format.kg(roh), 'Rohware produziert'),
+        if (geplant > 0)
+          DruckKennzahl(Format.kg(geplant), 'davon geplant, nicht gewogen'),
       ]),
     ];
   }

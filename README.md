@@ -797,6 +797,16 @@ ist er **eingemessen**, und nur noch Stichproben sind zu erfassen:
   der erwarteten ab (geplante Rohware ÷ eingemessene Leistung), wird neu
   eingemessen. Ein Ergebnis mit Kurz-Erfassung hat Fassung 5 des Formats —
   ein älterer Planer liest es nicht.
+- **Grün im Board** wird eine Produktion wie bisher durch eine Erfassung
+  (auch eine Kurz-Erfassung) oder durch Abhaken. Eine eingemessene
+  Produktion ohne Erfassung muss nicht erfasst werden, aber abgehakt —
+  das Abhaken sagt „ist produziert".
+- **In der Statistik** zählen Kurz-Erfassungen und abgehakte Produktionen
+  eingemessener Artikel ohne Erfassung für Mengen (Rohware, Produktmix,
+  Rhythmus, Wochenbericht) mit der geplanten Rohware — ausgewiesen als
+  „davon geplant, nicht gewogen". Ausbeute und Leistung rechnen nur mit
+  gewogenen Erfassungen; eine Kurz-Erfassung zählt dort weder mit noch als
+  „ohne Ausbeute".
 - **Im Board** steht an jeder Karte einer Produktion, die eine Stichprobe
   ist, „Stichprobe", und bei Artikeln im Einmessen der Stand („Einmessen
   4/10") — bis die Produktion erfasst ist.

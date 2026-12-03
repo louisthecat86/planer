@@ -437,7 +437,7 @@ class _Inhalt extends StatelessWidget {
         StatistikThema.artikel => [
             _MixBereich(
               auswertung: werteProduktmixAus(
-                daten.produktionen,
+                daten.mengen,
                 daten.artikel,
                 spanne,
                 abteilung: abteilung,
@@ -1903,6 +1903,14 @@ class _MixBereich extends StatelessWidget {
           )
         else
           _Fussnote('Alles in einer Gruppe: ${stuecke.first.name}.'),
+        if (m.kgGeplant > 0) ...[
+          const SizedBox(height: 10),
+          _Fussnote(
+            'Davon ${Format.kg(m.kgGeplant)} geplant, nicht gewogen: '
+            'Produktionen eingemessener Artikel, die nur mit Zeiten erfasst '
+            'oder im Board abgehakt sind.',
+          ),
+        ],
         if (anteilOhne >= _ohneGruppeHinweisAb) ...[
           const SizedBox(height: 10),
           _Fussnote(

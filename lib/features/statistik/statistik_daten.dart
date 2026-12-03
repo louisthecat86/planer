@@ -591,11 +591,22 @@ class ErfassteProduktion {
     this.ausbeuteAngegeben = false,
     this.minuten,
     this.nachlaufMinuten,
+    this.kgGeplant,
+    this.nurZeiten = false,
+    this.nurAbgehakt = false,
   });
 
-  factory ErfassteProduktion.aus(ProductionHistoryData h) {
+  /// Aus der Historie. [kgGeplant]: bei einer Kurz-Erfassung die geplante
+  /// Rohware des Tages.
+  factory ErfassteProduktion.aus(
+    ProductionHistoryData h, {
+    double? kgGeplant,
+  }) {
     final roh = h.kgRohware;
+    final kurz = h.quelle == kQuelleNurZeiten && (roh == null || roh <= 0);
     return ErfassteProduktion(
+      kgGeplant: kurz ? kgGeplant : null,
+      nurZeiten: kurz,
       productId: h.productId,
       datum: tagOhneZeit(h.datum),
       kgRohware: roh,
@@ -638,6 +649,32 @@ class ErfassteProduktion {
   /// Nachlauf: von „Ende Auflegen" bis „Ende VPK" in Minuten — null ohne
   /// beides oder wenn es nicht plausibel ist ([nachlaufMinutenVon]).
   final double? nachlaufMinuten;
+
+  /// Eingemessener Artikel, nichts gewogen: die geplante Rohware. Zählt
+  /// nur für Mengen ([kgMenge]) — nie für Ausbeute oder Leistung.
+  final double? kgGeplant;
+
+  /// Kurz-Erfassung: nur Zeiten (Quelle „zeiten").
+  final bool nurZeiten;
+
+  /// Keine Erfassung: Die Produktion eines eingemessenen Artikels ist im
+  /// Board abgehakt ([StatistikDaten.geplantProduziert]).
+  final bool nurAbgehakt;
+
+  /// Die Rohware für Mengen: gewogen, sonst die geplante — null ohne
+  /// beides.
+  double? get kgMenge {
+    final roh = kgRohware;
+    if (roh != null && roh.isFinite && roh > 0) return roh;
+    final plan = kgGeplant;
+    return plan != null && plan.isFinite && plan > 0 ? plan : null;
+  }
+
+  /// Die Menge ist geplant, nicht gewogen.
+  bool get mengeGeplant {
+    final roh = kgRohware;
+    return !(roh != null && roh.isFinite && roh > 0) && kgMenge != null;
+  }
 
   /// kg Rohware je Stunde — null ohne Rohware oder Zeit.
   double? get kgProStunde {
@@ -834,6 +871,9 @@ AusbeuteAuswertung werteAusbeuteAus(
 
   for (final p in produktionen) {
     if (!_imFilter(p, artikel, spanne, abteilung)) continue;
+    // Kurz-Erfassung eines eingemessenen Artikels: Ausbeute gibt es dort
+    // nicht — sie fehlt nicht, sie ist nicht gefragt.
+    if (p.nurZeiten || p.nurAbgehakt) continue;
     anzahl++;
     final v = p.verlust;
     if (v == null) {
@@ -1285,10 +1325,15 @@ class ProduktmixAuswertung {
     required this.artikelAnzahl,
     required this.gruppen,
     required this.topArtikel,
+    this.kgGeplant = 0,
   });
 
   /// Eingesetzte Rohware in kg.
   final double kgGesamt;
+
+  /// Davon geplant, nicht gewogen — eingemessene Artikel
+  /// ([ErfassteProduktion.kgGeplant]).
+  final double kgGeplant;
   final int produktionen;
   final int artikelAnzahl;
 
@@ -1308,7 +1353,9 @@ class ProduktmixAuswertung {
 /// verteilt. Mit [abteilung] nur Artikel mit einem Schritt dort.
 ///
 /// Gerechnet in Rohware, weil sie bei jeder Erfassung eingetragen wird —
-/// die Fertigware fehlt oft.
+/// die Fertigware fehlt oft. Bei eingemessenen Artikeln ohne Wiegen zählt
+/// die geplante ([ErfassteProduktion.kgMenge]) — dafür
+/// [StatistikDaten.mengen] übergeben.
 ProduktmixAuswertung werteProduktmixAus(
   List<ErfassteProduktion> produktionen,
   Map<String, StatistikArtikel> artikel,
@@ -1318,11 +1365,14 @@ ProduktmixAuswertung werteProduktmixAus(
   final jeGruppe = <String, (double, int)>{};
   final jeArtikel = <String, (double, int)>{};
   var kgGesamt = 0.0;
+  var kgGeplant = 0.0;
   var anzahl = 0;
   for (final p in produktionen) {
     if (!_imFilter(p, artikel, spanne, abteilung)) continue;
-    final kg = p.kgRohware;
-    if (kg == null || kg <= 0) continue;
+    // Eingemessene Artikel: die geplante Rohware, wo nichts gewogen ist.
+    final kg = p.kgMenge;
+    if (kg == null) continue;
+    if (p.mengeGeplant) kgGeplant += kg;
     // Schlüssel ist der dbValue der Gruppe, leer ohne Gruppe.
     final gruppe = (artikel[p.productId]?.produktgruppe ?? '').trim();
     final g = jeGruppe[gruppe] ?? (0.0, 0);
@@ -1393,6 +1443,7 @@ ProduktmixAuswertung werteProduktmixAus(
     artikelAnzahl: jeArtikel.length,
     gruppen: stuecke,
     topArtikel: top.take(kTopArtikelAnzahl).toList(),
+    kgGeplant: kgGeplant,
   );
 }
 
@@ -1623,9 +1674,19 @@ class StatistikDaten {
     this.vorher,
     this.vorschau = const [],
     this.einmessung = const EinmessLage(),
+    this.geplantProduziert = const [],
   });
 
   final StatistikSpanne spanne;
+
+  /// Produktionen eingemessener Artikel ohne Erfassung, im Board
+  /// abgehakt: mit der geplanten Rohware ([ErfassteProduktion.nurAbgehakt]).
+  /// Nur für Mengen — darum nicht in [produktionen].
+  final List<ErfassteProduktion> geplantProduziert;
+
+  /// Für Mengen (Rohware, Produktmix, Rhythmus): die erfassten
+  /// Produktionen und die abgehakten eingemessener Artikel.
+  List<ErfassteProduktion> get mengen => [...produktionen, ...geplantProduziert];
 
   /// Wo jeder Artikel beim Einmessen steht — aus der ganzen Historie, nicht
   /// nur dem Zeitraum.
@@ -1769,6 +1830,39 @@ Future<StatistikDaten> ladeStatistik(
       .get();
   final grundlagen = produktionsGrundlagen(historie);
   einmessung = await einmessLageLaden(db, historie: historie);
+
+  // Eingemessene Artikel, nichts gewogen: Für Mengen zählt die geplante
+  // Rohware — bei Kurz-Erfassungen und bei Produktionen, die im Board
+  // abgehakt, aber nicht erfasst sind. Ausbeute und Leistung bleiben
+  // davon unberührt.
+  final kettenAbgehakt = <String>{};
+  final kettenErfasst = <String>{};
+  final wurzelKarte = <String, BoardTask>{};
+  for (final k in kartenAlle) {
+    if (k.erledigt == Erledigt.abgehakt) kettenAbgehakt.add(k.kettenId);
+    if (k.erledigt == Erledigt.erfasst) kettenErfasst.add(k.kettenId);
+    if (k.parentTaskId == null) wurzelKarte[k.kettenId] = k;
+  }
+  final abgehaktOhneErfassung = <String, (String, DateTime)>{
+    for (final id in kettenAbgehakt.difference(kettenErfasst))
+      if (wurzelKarte[id] case final w?
+          when spanne.enthaelt(tagOhneZeit(w.datum)) &&
+              einmessung.eingemessen(w.productId))
+        einmessPlanSchluessel(w.productId, w.datum): (
+          w.productId,
+          tagOhneZeit(w.datum),
+        ),
+  };
+  final planRohKg = await planRohKgLaden(db, [
+    for (final h in historie)
+      if (h.quelle == kQuelleNurZeiten) (h.productId, h.datum),
+    ...abgehaktOhneErfassung.values,
+  ]);
+  ErfassteProduktion erfasste(ProductionHistoryData h) =>
+      ErfassteProduktion.aus(
+        h,
+        kgGeplant: planRohKg[einmessPlanSchluessel(h.productId, h.datum)],
+      );
   // Die Namen der Produktgruppen für den Produktmix.
   await produktgruppenNamenLaden(db);
   // Muster zählen nicht als Lücke — wie in der Artikelliste.
@@ -1816,7 +1910,7 @@ Future<StatistikDaten> ladeStatistik(
       for (final h in historie)
         if (artikel.containsKey(h.productId) &&
             spanne.enthaelt(tagOhneZeit(h.datum)))
-          ErfassteProduktion.aus(h),
+          erfasste(h),
     ],
     artikel: artikel,
     vorher: davor == null
@@ -1835,11 +1929,22 @@ Future<StatistikDaten> ladeStatistik(
               for (final h in historie)
                 if (artikel.containsKey(h.productId) &&
                     davor.enthaelt(tagOhneZeit(h.datum)))
-                  ErfassteProduktion.aus(h),
+                  erfasste(h),
             ],
           ),
     vorschau: vorschau,
     einmessung: einmessung,
+    geplantProduziert: [
+      for (final MapEntry(key: k, value: (id, tag))
+          in abgehaktOhneErfassung.entries)
+        if (artikel.containsKey(id) && planRohKg[k] != null)
+          ErfassteProduktion(
+            productId: id,
+            datum: tag,
+            kgGeplant: planRohKg[k],
+            nurAbgehakt: true,
+          ),
+    ],
   );
 }
 

@@ -526,29 +526,39 @@ Future<DateTime?> neuEinmessenSetzen(
 Future<Map<String, double>> _planRohKgLaden(
   AppDatabase db,
   List<ProductionHistoryData> historie,
+) =>
+    planRohKgLaden(db, [
+      for (final h in historie)
+        if (h.deletedAt == null &&
+            h.quelle == kQuelleNurZeiten &&
+            (h.kgRohware == null || h.kgRohware! <= 0))
+          (h.productId, h.datum),
+    ]);
+
+/// Die geplante Rohware je Artikel und Tag ([einmessPlanSchluessel]) für
+/// [tage] — aus den Ketten-Wurzeln, die erste Abteilung mit allen Teilen,
+/// wie in der Produktionserfassung. Für Kurz-Erfassungen und abgehakte
+/// Produktionen eingemessener Artikel: gewogen wurde dort nichts.
+Future<Map<String, double>> planRohKgLaden(
+  AppDatabase db,
+  Iterable<(String, DateTime)> tage,
 ) async {
-  final kurz = [
-    for (final h in historie)
-      if (h.deletedAt == null &&
-          h.quelle == kQuelleNurZeiten &&
-          (h.kgRohware == null || h.kgRohware! <= 0))
-        h,
-  ];
-  if (kurz.isEmpty) return const {};
-  final tage = {
-    for (final h in kurz) einmessPlanSchluessel(h.productId, h.datum),
+  final liste = tage.toList();
+  if (liste.isEmpty) return const {};
+  final schluesselMenge = {
+    for (final (id, d) in liste) einmessPlanSchluessel(id, d),
   };
-  final von = kurz
-      .map((h) => tagOhneZeit(h.datum))
+  final von = liste
+      .map((e) => tagOhneZeit(e.$2))
       .reduce((a, b) => a.isBefore(b) ? a : b);
-  final bis = kurz
-      .map((h) => tagOhneZeit(h.datum))
+  final bis = liste
+      .map((e) => tagOhneZeit(e.$2))
       .reduce((a, b) => a.isAfter(b) ? a : b);
   final wurzeln = await (db.select(db.productionTasks)
         ..where((t) => t.deletedAt.isNull())
         ..where((t) => t.parentTaskId.isNull())
         ..where((t) => t.status.isNotIn(const ['storniert']))
-        ..where((t) => t.productId.isIn({for (final h in kurz) h.productId}))
+        ..where((t) => t.productId.isIn({for (final (id, _) in liste) id}))
         ..where((t) => t.datum.isBiggerOrEqualValue(von))
         ..where((t) => t.datum.isSmallerThanValue(tagPlus(bis, 1))))
       .get();
@@ -557,7 +567,7 @@ Future<Map<String, double>> _planRohKgLaden(
   final schluessel = <String, String>{};
   for (final t in wurzeln) {
     final k = einmessPlanSchluessel(t.productId, t.datum);
-    if (!tage.contains(k)) continue;
+    if (!schluesselMenge.contains(k)) continue;
     rohware[t.id] = t.mengeKg;
     abteilung[t.id] = t.abteilung;
     schluessel[t.id] = k;
