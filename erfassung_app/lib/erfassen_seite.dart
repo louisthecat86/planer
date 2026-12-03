@@ -537,7 +537,7 @@ class _ErfassenSeiteState extends State<ErfassenSeite>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
-                            child: _ZeitFeld(
+                            child: ZeitFeld(
                               controller: _start,
                               label: 'Start',
                               kennung: 'Start',
@@ -548,7 +548,7 @@ class _ErfassenSeiteState extends State<ErfassenSeite>
                           ),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: _ZeitFeld(
+                            child: ZeitFeld(
                               controller: _ende,
                               label: 'Ende Auflegen',
                               kennung: 'Ende',
@@ -562,7 +562,7 @@ class _ErfassenSeiteState extends State<ErfassenSeite>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
-                            child: _ZeitFeld(
+                            child: ZeitFeld(
                               controller: _endeVpk,
                               label: 'Ende VPK',
                               kennung: 'EndeVpk',
@@ -1026,9 +1026,11 @@ class _RohDauer extends StatelessWidget {
   }
 }
 
-/// Eine Uhrzeit: eintippen (6:30, 0630) oder „Jetzt".
-class _ZeitFeld extends StatelessWidget {
-  const _ZeitFeld({
+/// Eine Uhrzeit: eintippen (6:30, 0630) oder „Jetzt". Auch in der
+/// Kurz-Erfassung (zeiten_seite.dart).
+class ZeitFeld extends StatelessWidget {
+  const ZeitFeld({
+    super.key,
     required this.controller,
     required this.label,
     required this.onChanged,

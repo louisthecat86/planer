@@ -8,6 +8,7 @@ import 'erfassen_seite.dart';
 import 'modell.dart';
 import 'stand.dart';
 import 'stil.dart';
+import 'zeiten_seite.dart';
 
 /// Der Bereich „Heute": die Arbeitsliste an der Anlage.
 ///
@@ -60,6 +61,23 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
 
   Future<void> _erfassen(HeuteEintrag e, {bool fertig = false}) {
     final paket = _modell.stand.paket;
+    final plan = e.plan;
+    // Eingemessen: nur die Zeiten — es sei denn, sie ist schon voll
+    // erfasst.
+    if (plan != null &&
+        plan.nurZeiten &&
+        (e.erfasst == null || e.erfasst!.nurZeiten)) {
+      return Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ZeitenSeite(
+            modell: _modell,
+            geplant: plan,
+            vorhanden: e.erfasst,
+            fertigMelden: fertig,
+          ),
+        ),
+      );
+    }
     return Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ErfassenSeite(
@@ -95,23 +113,6 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
       text: p.text,
       ermittelt: p.minuten != null,
       ende: p.ende,
-    );
-  }
-
-  /// Kurz-Erfassung: „Aufgelegt fertig" hält die Zeiten fest — ohne
-  /// Formular. Wer doch voll erfassen will, tippt die Karte an.
-  Future<void> _aufgelegt(HeuteEintrag e) async {
-    final ok = await _modell.zeitenErfassen(e.id);
-    if (!mounted) return;
-    if (!ok) {
-      await _erfassen(e, fertig: true);
-      return;
-    }
-    final erfasst = _modell.stand.produktionen[e.id];
-    melde(
-      context,
-      'Zeiten erfasst: ${e.artikel} · '
-      '${erfasst?.start ?? '?'}–${erfasst?.ende ?? '?'} Uhr',
     );
   }
 
@@ -189,9 +190,8 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
                   : null,
               onTap: () => _erfassen(e),
               onStart: () => _starten(e),
-              onFertig: () => e.plan?.nurZeiten ?? false
-                  ? _aufgelegt(e)
-                  : _erfassen(e, fertig: true),
+              // Eingemessen öffnet das die Kurz-Erfassung (ZeitenSeite).
+              onFertig: () => _erfassen(e, fertig: true),
             );
 
         // Eingemessene Artikel: nur Zeiten, freiwillig — sie zählen nicht
@@ -388,6 +388,7 @@ class _ProduktionsKarte extends StatelessWidget {
     final e = eintrag;
     final laeuft = e.status == ProduktionsStatus.laeuft;
     final plan = e.plan;
+    final nurZeiten = plan?.nurZeiten ?? false;
     final heute = DateTime(jetzt.year, jetzt.month, jetzt.day);
     final tag = DateTime(e.datum.year, e.datum.month, e.datum.day);
 
@@ -484,7 +485,14 @@ class _ProduktionsKarte extends StatelessWidget {
 
     return Flaeche(
       key: ValueKey('karte-${e.id}'),
-      farbe: laeuft ? farben.warnung.withValues(alpha: 0.7) : null,
+      // Eingemessen, nur Zeiten: blaugrau hinterlegt — so heben sich die
+      // freiwilligen Karten von denen ab, die zu erfassen sind.
+      hintergrund: nurZeiten ? farben.eingemessenFlaeche : null,
+      farbe: laeuft
+          ? farben.warnung.withValues(alpha: 0.7)
+          : nurZeiten
+              ? farben.eingemessen.withValues(alpha: 0.6)
+              : null,
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
@@ -516,10 +524,10 @@ class _ProduktionsKarte extends StatelessWidget {
                     padding: const EdgeInsets.only(left: 6),
                     child: Marke('Stichprobe', farbe: farben.warnung),
                   )
-                else if (plan?.nurZeiten ?? false)
+                else if (nurZeiten)
                   Padding(
                     padding: const EdgeInsets.only(left: 6),
-                    child: Marke('nur Zeiten', farbe: f.onSurfaceVariant),
+                    child: Marke('nur Zeiten', farbe: farben.eingemessen),
                   ),
                 if (e.begonnen)
                   Padding(
@@ -551,9 +559,7 @@ class _ProduktionsKarte extends StatelessWidget {
                     onPressed: onFertig,
                     // Eingemessen: Mit dem Auflegen ist die Kurz-Erfassung
                     // fertig.
-                    child: Text(
-                      plan?.nurZeiten ?? false ? 'Aufgelegt' : 'Fertig',
-                    ),
+                    child: Text(nurZeiten ? 'Aufgelegt' : 'Fertig'),
                   )
                 else
                   FilledButton.icon(

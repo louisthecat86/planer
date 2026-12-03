@@ -903,51 +903,29 @@ void main() {
       expect(ErfassungsArt.aus('unbekannt'), ErfassungsArt.voll);
     });
 
-    test('gestartet, aufgelegt — erfasst mit den Zeiten', () {
-      final s = Erfassungsstand()..paketOeffnen(paket());
-      // Ohne Start geht es nicht.
-      expect(s.zeitenErfassen(produktionId: 'k1', jetzt: jetzt), isFalse);
-      s.produktionStarten(
-        produktionId: 'k1',
-        artikelId: 'a1',
-        artikel: 'Grillwurst',
-        jetzt: DateTime(2026, 11, 10, 6, 5),
-      );
+    test('im Ergebnis gekennzeichnet — als neuere Fassung', () {
+      final s = Erfassungsstand()..paketOeffnen(paket())
+        ..produktionErfassen(
+          ErfassteProduktion(
+            produktionId: 'k1',
+            artikelId: 'a1',
+            artikel: 'Grillwurst',
+            datum: DateTime(2026, 11, 10),
+            rohKg: 1200,
+            start: '06:05',
+            ende: '08:35',
+            erfasstAm: jetzt,
+            nurZeiten: true,
+          ),
+        );
+      final text = s.ergebnis(jetzt)!.alsText();
       expect(
-        s.zeitenErfassen(
-          produktionId: 'k1',
-          jetzt: DateTime(2026, 11, 10, 8, 35),
-        ),
+        ErfassungsErgebnis.ausText(text).produktionen.single.nurZeiten,
         isTrue,
       );
-      final e = s.produktionen['k1']!;
-      expect(e.nurZeiten, isTrue);
-      expect((e.start, e.ende), ('06:05', '08:35'));
-      expect(e.fertigKg, isNull);
-      expect(s.entwuerfe, isEmpty);
-      expect(s.ungesichert, isTrue);
-
-      // Im Ergebnis gekennzeichnet — und so wieder gelesen.
-      final zurueck = ErfassungsErgebnis.ausJson(
-        jsonDecode(jsonEncode(s.ergebnis(jetzt)!.toJson()))
-            as Map<String, dynamic>,
-      );
-      expect(zurueck.produktionen.single.nurZeiten, isTrue);
-      // Eine neuere Fassung: Ein älterer Planer liest sie nicht, statt die
-      // geplante Rohware als gewogene einzutragen.
-      expect(
-        (jsonDecode(s.ergebnis(jetzt)!.alsText()) as Map)['version'],
-        kFormatVersion,
-      );
-
-      // Eine Stichprobe ist voll zu erfassen — kein Kurz-Weg.
-      s.produktionStarten(
-        produktionId: 'k2',
-        artikelId: 'a2',
-        artikel: 'Kochschinken',
-        jetzt: DateTime(2026, 11, 10, 9),
-      );
-      expect(s.zeitenErfassen(produktionId: 'k2', jetzt: jetzt), isFalse);
+      // Ein älterer Planer liest sie nicht, statt die geplante Rohware als
+      // gewogene einzutragen.
+      expect((jsonDecode(text) as Map)['version'], kFormatVersion);
     });
   });
 }

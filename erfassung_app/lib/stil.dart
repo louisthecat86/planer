@@ -24,6 +24,8 @@ class Farben extends ThemeExtension<Farben> {
     required this.ok,
     required this.warnung,
     required this.flaeche2,
+    required this.eingemessen,
+    required this.eingemessenFlaeche,
   });
 
   /// Erledigt, erfasst, geändert.
@@ -36,14 +38,28 @@ class Farben extends ThemeExtension<Farben> {
   /// Karte.
   final Color flaeche2;
 
+  /// Eingemessen, nur Zeiten: ein gedämpftes Blaugrau — deutlich anders
+  /// als die Pflicht-Karten, aber nicht laut. Rand und Fläche.
+  final Color eingemessen;
+  final Color eingemessenFlaeche;
+
   static Farben von(BuildContext context) =>
       Theme.of(context).extension<Farben>()!;
 
   @override
-  Farben copyWith({Color? ok, Color? warnung, Color? flaeche2}) => Farben(
+  Farben copyWith({
+    Color? ok,
+    Color? warnung,
+    Color? flaeche2,
+    Color? eingemessen,
+    Color? eingemessenFlaeche,
+  }) =>
+      Farben(
         ok: ok ?? this.ok,
         warnung: warnung ?? this.warnung,
         flaeche2: flaeche2 ?? this.flaeche2,
+        eingemessen: eingemessen ?? this.eingemessen,
+        eingemessenFlaeche: eingemessenFlaeche ?? this.eingemessenFlaeche,
       );
 
   @override
@@ -53,6 +69,9 @@ class Farben extends ThemeExtension<Farben> {
           ok: Color.lerp(ok, other.ok, t)!,
           warnung: Color.lerp(warnung, other.warnung, t)!,
           flaeche2: Color.lerp(flaeche2, other.flaeche2, t)!,
+          eingemessen: Color.lerp(eingemessen, other.eingemessen, t)!,
+          eingemessenFlaeche:
+              Color.lerp(eingemessenFlaeche, other.eingemessenFlaeche, t)!,
         );
 }
 
@@ -82,6 +101,8 @@ abstract final class AppStil {
           ok: Color(0xFF15935A),
           warnung: Color(0xFFC77700),
           flaeche2: Color(0xFFF1F3F6),
+          eingemessen: Color(0xFF78909C),
+          eingemessenFlaeche: Color(0xFFEDF1F4),
         ),
       );
 
@@ -110,6 +131,8 @@ abstract final class AppStil {
           ok: Color(0xFF3ECF8E),
           warnung: Color(0xFFF5A524),
           flaeche2: Color(0xFF24262B),
+          eingemessen: Color(0xFF90A4AE),
+          eingemessenFlaeche: Color(0xFF22282C),
         ),
       );
 

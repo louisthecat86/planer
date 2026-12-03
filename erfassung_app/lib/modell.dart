@@ -144,17 +144,6 @@ class ErfassungsModell extends ChangeNotifier {
     if (neu) await _geaendert();
   }
 
-  /// Kurz-Erfassung „Aufgelegt fertig" — siehe
-  /// [Erfassungsstand.zeitenErfassen]. Gibt zurück, ob erfasst wurde.
-  Future<bool> zeitenErfassen(String produktionId) async {
-    final ok = _stand.zeitenErfassen(
-      produktionId: produktionId,
-      jetzt: DateTime.now(),
-    );
-    if (ok) await _geaendert();
-    return ok;
-  }
-
   /// Merkt den Artikel als zuletzt geöffnet.
   Future<void> artikelGeoeffnet(String artikelId) async {
     if (_stand.artikelGeoeffnet(artikelId)) await _geaendert();

@@ -5,6 +5,8 @@ import 'package:erfassung/heute_seite.dart';
 import 'package:erfassung/stand.dart';
 import 'package:erfassung/start_seite.dart';
 import 'package:erfassung/stil.dart';
+import 'package:erfassung/zeiten_seite.dart';
+import 'package:erfassung_format/erfassung_format.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -286,6 +288,68 @@ void main() {
     expect(m.stand.entfernteSchritte, isEmpty);
     expect(find.text('wird entfernt'), findsNothing);
   });
+
+  for (final dunkel in const [false, true]) {
+    testWidgets('Kurz-Erfassung: nur Zeiten (${dunkel ? 'dunkel' : 'hell'})',
+        (tester) async {
+      final m = modell();
+      final t1 = m.stand.paket!.produktionen.first;
+      final plan = PaketProduktion(
+        id: t1.id,
+        artikelId: t1.artikelId,
+        artikelnummer: t1.artikelnummer,
+        artikel: t1.artikel,
+        datum: t1.datum,
+        abteilung: t1.abteilung,
+        abteilungName: t1.abteilungName,
+        rohKg: t1.rohKg,
+        start: t1.start,
+        art: ErfassungsArt.nurZeiten,
+      );
+      await zeige(
+        tester,
+        const Scaffold(body: SizedBox()),
+        dunkel: dunkel,
+        groesse: const Size(360, 1400),
+      );
+      tester.state<NavigatorState>(find.byType(Navigator)).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ZeitenSeite(modell: m, geplant: plan),
+            ),
+          );
+      await tester.pumpAndSettle();
+
+      // Keine Mengen — nur Zeiten, Bemerkung und Kürzel.
+      expect(find.textContaining('Rohware (kg)'), findsNothing);
+      expect(find.text('Start'), findsOneWidget);
+      expect(find.text('Ende Auflegen'), findsOneWidget);
+      expect(find.text('Ende VPK'), findsOneWidget);
+      expect(find.byKey(const ValueKey('doch-voll')), findsOneWidget);
+
+      // Ohne Ende geht es nicht.
+      final felder = find.byType(TextField);
+      await tester.enterText(felder.at(0), '0605');
+      await tester.tap(find.byKey(const ValueKey('zeiten-speichern')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('zeiten-fehler')), findsOneWidget);
+      expect(m.stand.produktionen, isEmpty);
+
+      await tester.enterText(felder.at(1), '8:35');
+      await tester.enterText(felder.at(2), '9:10');
+      await tester.pump();
+      expect(find.text('Dauer 2:30 h\nbis VPK 3:05 h'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('zeiten-speichern')));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+
+      final e = m.stand.produktionen['t1']!;
+      expect(e.nurZeiten, isTrue);
+      expect((e.start, e.ende, e.endeVpk), ('06:05', '08:35', '09:10'));
+      expect(e.fertigKg, isNull);
+      expect(e.kuerzel, 'AB');
+    });
+  }
 
   testWidgets('eine Produktion erfassen', (tester) async {
     final m = modell();

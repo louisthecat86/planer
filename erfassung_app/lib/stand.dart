@@ -607,46 +607,6 @@ class Erfassungsstand {
     return true;
   }
 
-  /// Kurz-Erfassung: hält die gestartete Produktion [produktionId] mit
-  /// ihrer Startzeit und [jetzt] als „Aufgelegt fertig" fest — nur, wenn
-  /// der Planer sie als [ErfassungsArt.nurZeiten] mitgegeben hat (der
-  /// Artikel ist eingemessen). Ohne Plan, ohne Start oder schon erfasst
-  /// geschieht nichts. Gibt zurück, ob erfasst wurde.
-  bool zeitenErfassen({
-    required String produktionId,
-    required DateTime jetzt,
-  }) {
-    if (produktionen.containsKey(produktionId)) return false;
-    PaketProduktion? plan;
-    for (final p in paket?.produktionen ?? const <PaketProduktion>[]) {
-      if (p.id == produktionId) plan = p;
-    }
-    final e = entwuerfe[produktionId];
-    final start = zeitAus(e?.start);
-    if (plan == null || !plan.nurZeiten || e == null || start == null) {
-      return false;
-    }
-    produktionErfassen(
-      ErfassteProduktion(
-        produktionId: produktionId,
-        artikelId: plan.artikelId,
-        artikel: plan.artikel,
-        datum: e.datum,
-        // Die geplante — gewogen wurde nichts (siehe nurZeiten).
-        rohKg: plan.rohKg,
-        start: start,
-        // War das Auflegen schon eingetragen, gilt das.
-        ende: zeitAus(e.ende) ?? uhrzeit(jetzt),
-        endeVpk: zeitAus(e.endeVpk),
-        kuerzel: _leerZuNull(kuerzel),
-        bemerkung: _leerZuNull(e.bemerkung),
-        erfasstAm: jetzt,
-        nurZeiten: true,
-      ),
-    );
-    return true;
-  }
-
   /// Wie lange eine Produktion von [artikelId] mit [kg] Rohware nach den
   /// bisherigen Produktionen dauert — und, mit [start], wann sie fertig
   /// ist. Ohne erfasste Produktionen des Artikels oder ohne Menge sagt der

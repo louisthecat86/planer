@@ -787,8 +787,10 @@ ist er **eingemessen**, und nur noch Stichproben sind zu erfassen:
   nichts zurück.
 - **Kurz-Erfassung auf dem Handy**: Produktionen eingemessener Artikel, die
   keine Stichprobe sind, gehen als „nur Zeiten" aufs Handy und stehen dort
-  unter „Nur Zeiten · freiwillig". „Start" und „Aufgelegt" reichen — ohne
-  Formular. Wer will, tippt die Karte an und erfasst trotzdem voll. Die
+  blaugrau unter „Nur Zeiten · freiwillig". Ihr Formular hat keine Mengen,
+  nur Start, Ende Auflegen und Ende VPK (dazu Bemerkung und Kürzel) — die
+  Rohware kennt der Planer aus dem Plan. Weicht die Menge stark ab, führt
+  „Doch voll erfassen" ins volle Formular. Die
   Kurz-Erfassung steht in der Historie ohne Mengen (Quelle „zeiten") und
   zählt nie für Ausbeute oder Leistung der Planung, nur für die Dauer in
   Plan gegen Ist. Weicht ihre Dauer zweimal in Folge um mehr als 20 % von
