@@ -190,6 +190,35 @@ class ArtikelSeite extends StatelessWidget {
   }
 }
 
+/// Der Weg zu den Maschineneinstellungen eines Artikels — ganz oben in
+/// beiden Formularen (voll und nur Zeiten): Mit dem Einstellen der Anlage
+/// beginnt die Produktion.
+class MaschinenKnopf extends StatelessWidget {
+  const MaschinenKnopf({
+    super.key,
+    required this.modell,
+    required this.artikel,
+  });
+
+  final ErfassungsModell modell;
+  final PaketArtikel artikel;
+
+  @override
+  Widget build(BuildContext context) => FilledButton.tonalIcon(
+        key: const ValueKey('maschinen-knopf'),
+        style: FilledButton.styleFrom(
+          minimumSize: const Size.fromHeight(Masse.tippHoehe),
+        ),
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => SchritteSeite(modell: modell, artikel: artikel),
+          ),
+        ),
+        icon: const Icon(Icons.precision_manufacturing_outlined),
+        label: const Text('Maschineneinstellungen'),
+      );
+}
+
 /// Die Prozesskette eines Artikels mit ihren Maschineneinstellungen —
 /// als Zeitstrahl: je Schritt die Anlage, ihre Platten und ihre Werte als
 /// Kacheln. Antippen ändert einen Wert; geänderte stehen grün da.

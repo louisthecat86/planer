@@ -428,6 +428,12 @@ class _ErfassenSeiteState extends State<ErfassenSeite>
                   ),
                 ],
               ),
+              // Mit dem Einstellen der Anlage beginnt die Produktion — darum
+              // ganz oben.
+              if (artikel != null) ...[
+                const SizedBox(height: 12),
+                MaschinenKnopf(modell: widget.modell, artikel: artikel),
+              ],
               if (_entwurf case final e?) ...[
                 const SizedBox(height: 10),
                 Row(
@@ -739,21 +745,6 @@ class _ErfassenSeiteState extends State<ErfassenSeite>
                       color: f.onSurfaceVariant,
                     ),
                   ),
-                ),
-              ],
-              if (artikel != null) ...[
-                const SizedBox(height: 8),
-                TextButton.icon(
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => SchritteSeite(
-                        modell: widget.modell,
-                        artikel: artikel,
-                      ),
-                    ),
-                  ),
-                  icon: const Icon(Icons.tune),
-                  label: const Text('Maschineneinstellungen'),
                 ),
               ],
             ],

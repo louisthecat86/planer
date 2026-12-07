@@ -1,6 +1,7 @@
 import 'package:erfassung_format/erfassung_format.dart';
 import 'package:flutter/material.dart';
 
+import 'artikel_seite.dart';
 import 'bausteine.dart';
 import 'erfassen_seite.dart';
 import 'modell.dart';
@@ -209,6 +210,7 @@ class _ZeitenSeiteState extends State<ZeitenSeite> with WidgetsBindingObserver {
     final theme = Theme.of(context);
     final f = theme.colorScheme;
     final farben = Farben.von(context);
+    final artikel = widget.modell.stand.paket?.artikelMit(_plan.artikelId);
     final dauer = dauerMinuten(_start.text, _ende.text);
     final bisVpk = dauerMinuten(_start.text, _endeVpk.text);
 
@@ -257,6 +259,12 @@ class _ZeitenSeiteState extends State<ZeitenSeite> with WidgetsBindingObserver {
                   ),
                 ],
               ),
+              // Eingestellt wird die Anlage auch bei eingemessenen
+              // Artikeln — darum ganz oben, wie im vollen Formular.
+              if (artikel != null) ...[
+                const SizedBox(height: 12),
+                MaschinenKnopf(modell: widget.modell, artikel: artikel),
+              ],
               const SizedBox(height: 12),
               Flaeche(
                 hintergrund: farben.eingemessenFlaeche,

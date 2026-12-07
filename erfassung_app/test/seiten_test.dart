@@ -325,6 +325,12 @@ void main() {
       expect(find.text('Ende Auflegen'), findsOneWidget);
       expect(find.text('Ende VPK'), findsOneWidget);
       expect(find.byKey(const ValueKey('doch-voll')), findsOneWidget);
+      // Die Anlage wird auch hier eingestellt — der Knopf steht oben.
+      expect(find.byKey(const ValueKey('maschinen-knopf')), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('maschinen-knopf'))).dy,
+        lessThan(tester.getTopLeft(find.text('Start')).dy),
+      );
 
       // Ohne Ende geht es nicht.
       final felder = find.byType(TextField);
