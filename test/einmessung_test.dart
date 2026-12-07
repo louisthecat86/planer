@@ -80,14 +80,15 @@ void main() {
           w(1 + i, 100, i.isEven ? 0.6 : 0.9),
       ]);
       expect(s.eingemessen, isFalse);
-      expect(s.streuungAusbeute, closeTo(0.2, 1e-9));
+      expect(s.streuungAusbeute, closeTo(0.15, 1e-9));
     });
 
     test('Stichprobe passt: bleibt eingemessen, Werte fest', () {
       final s = einmessStandAus([
         ...ruhig(),
-        // 19 % langsamer und 15 % weniger Ausbeute — noch im Rahmen.
-        w(1, 81, 0.68, monat: 10),
+        // 19 % langsamer und 4 Prozentpunkte weniger Ausbeute — noch im
+        // Rahmen.
+        w(1, 81, 0.76, monat: 10),
         w(8, 110, 0.82, monat: 10),
       ]);
       expect(s.eingemessen, isTrue);
@@ -109,9 +110,13 @@ void main() {
       expect(s.abweichungAm, DateTime(2026, 10, 8));
       expect(einmessText(s), contains('seitdem wird neu eingemessen'));
 
-      // Die Ausbeute allein reicht auch.
-      final a = einmessStandAus([...ruhig(), w(1, 100, 0.6, monat: 10)]);
+      // Die Ausbeute allein reicht auch — ab 5 Prozentpunkten, nicht erst
+      // ab 20 % (80 % → 74 % sind nur 7,5 % relativ).
+      final a = einmessStandAus([...ruhig(), w(1, 100, 0.74, monat: 10)]);
       expect(a.eingemessen, isFalse);
+      expect(einmessText(a), contains('Ausbeute um mehr als 5 Prozentpunkte'));
+      final knapp = einmessStandAus([...ruhig(), w(1, 100, 0.76, monat: 10)]);
+      expect(knapp.eingemessen, isTrue);
 
       // Mit zehn neuen ruhigen Werten wieder eingemessen — auf dem neuen
       // Niveau.
@@ -124,6 +129,24 @@ void main() {
       expect(wieder.leistungKgH, closeTo(125, 1e-9));
       expect(wieder.seit, DateTime(2026, 10, 10));
       expect(wieder.abweichungAm, DateTime(2026, 10, 1));
+    });
+
+    test('Ausbeute: Streuung in Prozentpunkten', () {
+      // ±2 Punkte um 80 %: eingemessen. ±3 Punkte: noch nicht — relativ
+      // wären das nur knapp 4 % und hätten früher gereicht.
+      List<EinmessWert> reihe(double um) => [
+            for (var i = 0; i < kEinmessenAnzahl; i++)
+              w(1 + i, 100, i.isEven ? 0.8 - um : 0.8 + um),
+          ];
+      final ruhig2 = einmessStandAus(reihe(0.02));
+      expect(ruhig2.eingemessen, isTrue);
+      expect(ruhig2.streuungAusbeute, closeTo(0.02, 1e-9));
+      expect(einmessText(ruhig2), contains('2 Prozentpunkte (Ausbeute)'));
+      final unruhig3 = einmessStandAus(reihe(0.03));
+      expect(unruhig3.eingemessen, isFalse);
+      expect(unruhig3.streutZuSehr, isTrue);
+      expect(einmessText(unruhig3), contains('höchstens 2,5 Prozentpunkte'));
+      expect(standardabweichungVon([0.78, 0.82]), closeTo(0.02, 1e-9));
     });
 
     test('Streuung', () {

@@ -15,17 +15,20 @@ import '../whiteboard/whiteboard_provider.dart'
 //
 // Ein Artikel wird so lange voll erfasst, bis seine Werte stehen: Die
 // letzten [kEinmessenAnzahl] brauchbaren Erfassungen (Rohware, Ausbeute
-// und Zeit) streuen bei Leistung UND Ausbeute um höchstens
-// [kEinmessenStreuung] (Variationskoeffizient). Dann ist er eingemessen —
+// und Zeit) streuen bei der Leistung um höchstens [kEinmessenStreuung]
+// (Variationskoeffizient) UND bei der Ausbeute um höchstens
+// [kEinmessenAusbeuteStreuung] Prozentpunkte (Standardabweichung). Dann
+// ist er eingemessen —
 // seine Produktionen müssen nicht mehr erfasst werden.
 //
 // Damit die Werte nicht unbemerkt veralten, zieht das Programm
 // Stichproben: zufällig etwa jede [kStichprobeJede]. Produktion, spätestens
 // die [kStichprobeSpaetestens]. ohne volle Erfassung. Eine Stichprobe ist
-// Pflicht wie eine Produktion im Einmessen. Weicht eine volle Erfassung um
-// mehr als [kStichprobeAbweichung] von den eingemessenen Werten ab, wird
-// der Artikel neu eingemessen — diese Erfassung ist die erste der neuen
-// Reihe.
+// Pflicht wie eine Produktion im Einmessen. Weicht eine volle Erfassung bei
+// der Leistung um mehr als [kStichprobeAbweichung] oder bei der Ausbeute um
+// mehr als [kStichprobeAusbeutePunkte] von den eingemessenen Werten ab,
+// wird der Artikel neu eingemessen — diese Erfassung ist die erste der
+// neuen Reihe.
 //
 // Nichts davon wird gespeichert: Der Stand ergibt sich jedes Mal aus der
 // Historie. Gespeichert ist nur, ab wann ein Artikel von Hand neu
@@ -41,12 +44,36 @@ import '../whiteboard/whiteboard_provider.dart'
 /// So viele brauchbare Erfassungen braucht das Einmessen.
 const int kEinmessenAnzahl = 10;
 
-/// So weit dürfen Leistung und Ausbeute dieser Erfassungen höchstens
-/// streuen (Standardabweichung je Mittelwert).
+/// So weit darf die Leistung dieser Erfassungen höchstens streuen
+/// (Standardabweichung je Mittelwert).
 const double kEinmessenStreuung = 0.10;
 
-/// Ab dieser Abweichung von den eingemessenen Werten wird neu eingemessen.
+/// So weit darf die Ausbeute dieser Erfassungen höchstens streuen — als
+/// Standardabweichung in Prozentpunkten (0,025 = 2,5 Punkte). Passend zur
+/// Stichprobe ([kStichprobeAusbeutePunkte]): Bei dieser Streuung liegen
+/// normale Werte fast immer innerhalb von ±5 Punkten.
+const double kEinmessenAusbeuteStreuung = 0.025;
+
+/// Ab dieser Abweichung von der eingemessenen Leistung (und bei
+/// Kurz-Erfassungen von der erwarteten Dauer) wird neu eingemessen —
+/// relativ.
 const double kStichprobeAbweichung = 0.20;
+
+/// Ab so vielen Prozentpunkten Abweichung von der eingemessenen Ausbeute
+/// wird neu eingemessen — absolut: 80 % → unter 75 %. Relativ wären
+/// 20 % bei der Ausbeute viel zu grob.
+const double kStichprobeAusbeutePunkte = 0.05;
+
+/// So viele der letzten Kurz-Erfassungen zeigt der Stand mit ihrer Dauer
+/// gegen die erwartete.
+const int kDauerPruefungenMax = 8;
+
+/// Eine Kurz-Erfassung, an der eingemessenen Leistung gemessen.
+typedef DauerPruefung = ({
+  DateTime datum,
+  double istMinuten,
+  double sollMinuten,
+});
 
 /// Etwa jede so vielte Produktion eines eingemessenen Artikels ist eine
 /// Stichprobe — zufällig.
@@ -130,6 +157,7 @@ class EinmessStand {
     this.abweichungAm,
     this.abweichungDurchDauer = false,
     this.neuAb,
+    this.dauerPruefungen = const [],
   });
 
   /// Noch keine brauchbare Erfassung.
@@ -148,8 +176,11 @@ class EinmessStand {
   final double? leistungKgH;
   final double? ausbeute;
 
-  /// Wie weit Leistung und Ausbeute der Reihe streuen (0…1).
+  /// Wie weit die Leistung der Reihe streut — je Mittelwert (0…1).
   final double? streuungLeistung;
+
+  /// Wie weit die Ausbeute der Reihe streut — Standardabweichung als
+  /// Anteil (0,01 = 1 Prozentpunkt).
   final double? streuungAusbeute;
 
   /// Volle Erfassungen seit dem Einmessen, die zu den Werten passten.
@@ -170,6 +201,11 @@ class EinmessStand {
   /// — Erfassungen davor zählen nicht. null: nie.
   final DateTime? neuAb;
 
+  /// Die letzten [kDauerPruefungenMax] Kurz-Erfassungen, die an der
+  /// eingemessenen Leistung gemessen wurden — die älteste zuerst. Ein Trend
+  /// ist so zu sehen, bevor [kDauerAbweichungFolge]-mal in Folge auslöst.
+  final List<DauerPruefung> dauerPruefungen;
+
   /// Derselbe Stand mit [neuAb].
   EinmessStand mitNeuAb(DateTime? tag) => EinmessStand(
         eingemessen: eingemessen,
@@ -184,6 +220,7 @@ class EinmessStand {
         abweichungAm: abweichungAm,
         abweichungDurchDauer: abweichungDurchDauer,
         neuAb: tag,
+        dauerPruefungen: dauerPruefungen,
       );
 
   /// Wie viele brauchbare Erfassungen noch fehlen.
@@ -209,11 +246,27 @@ double streuungVon(List<double> werte) {
   return math.sqrt(q / werte.length) / mittel;
 }
 
+/// Standardabweichung — unendlich ohne Werte.
+double standardabweichungVon(List<double> werte) {
+  if (werte.isEmpty) return double.infinity;
+  final mittel = werte.reduce((a, b) => a + b) / werte.length;
+  var q = 0.0;
+  for (final w in werte) {
+    q += (w - mittel) * (w - mittel);
+  }
+  return math.sqrt(q / werte.length);
+}
+
 double _mittel(List<double> werte) =>
     werte.reduce((a, b) => a + b) / werte.length;
 
 bool _weichtAb(double wert, double soll) =>
     soll <= 0 || (wert / soll - 1).abs() > kStichprobeAbweichung;
+
+List<DauerPruefung> _letztePruefungen(List<DauerPruefung> alle) =>
+    alle.length <= kDauerPruefungenMax
+        ? alle
+        : alle.sublist(alle.length - kDauerPruefungenMax);
 
 /// Der Stand aus den brauchbaren Erfassungen [werte] eines Artikels —
 /// und seinen Kurz-Erfassungen [zeiten].
@@ -221,8 +274,9 @@ bool _weichtAb(double wert, double soll) =>
 /// Geht alles der Reihe nach durch: Im Einmessen zählen die letzten
 /// [kEinmessenAnzahl] Erfassungen; streuen sie wenig genug, ist der
 /// Artikel eingemessen — mit ihren Mittelwerten. Jede spätere volle
-/// Erfassung wird an diesen Werten gemessen: Weicht sie um mehr als
-/// [kStichprobeAbweichung] ab, beginnt mit ihr eine neue Reihe. Weicht die
+/// Erfassung wird an diesen Werten gemessen: Weicht die Leistung um mehr
+/// als [kStichprobeAbweichung] oder die Ausbeute um mehr als
+/// [kStichprobeAusbeutePunkte] ab, beginnt mit ihr eine neue Reihe. Weicht die
 /// Dauer von Kurz-Erfassungen [kDauerAbweichungFolge]-mal in Folge so weit
 /// von der erwarteten ab, beginnt eine leere Reihe. Kurz-Erfassungen im
 /// Einmessen zählen nicht.
@@ -249,6 +303,7 @@ EinmessStand einmessStandAus(
   DateTime? abweichung;
   var durchDauer = false;
   DateTime? letzteVolle;
+  final pruefungen = <DauerPruefung>[];
 
   for (final (datum, w, z) in folge) {
     final f = fest;
@@ -256,6 +311,7 @@ EinmessStand einmessStandAus(
       // Kurz-Erfassung: nur bei eingemessenen Artikeln ein Signal.
       if (f == null) continue;
       final soll = z.rohKgPlan / f.leistungKgH! * 60;
+      pruefungen.add((datum: datum, istMinuten: z.minuten, sollMinuten: soll));
       if (!_weichtAb(z.minuten, soll)) {
         dauerDaneben = 0;
         continue;
@@ -273,7 +329,7 @@ EinmessStand einmessStandAus(
     letzteVolle = w.datum;
     if (f != null) {
       if (_weichtAb(w.kgProStunde, f.leistungKgH!) ||
-          _weichtAb(w.ausbeute, f.ausbeute!)) {
+          (w.ausbeute - f.ausbeute!).abs() > kStichprobeAusbeutePunkte) {
         fest = null;
         stichproben = 0;
         abweichung = w.datum;
@@ -291,8 +347,8 @@ EinmessStand einmessStandAus(
     final leistung = [for (final r in reihe) r.kgProStunde];
     final ausbeute = [for (final r in reihe) r.ausbeute];
     final sl = streuungVon(leistung);
-    final sa = streuungVon(ausbeute);
-    if (sl <= kEinmessenStreuung && sa <= kEinmessenStreuung) {
+    final sa = standardabweichungVon(ausbeute);
+    if (sl <= kEinmessenStreuung && sa <= kEinmessenAusbeuteStreuung) {
       dauerDaneben = 0;
       fest = EinmessStand(
         eingemessen: true,
@@ -320,6 +376,7 @@ EinmessStand einmessStandAus(
       letzteVolle: letzteVolle,
       abweichungAm: abweichung,
       abweichungDurchDauer: durchDauer,
+      dauerPruefungen: _letztePruefungen(pruefungen),
     );
   }
   final leistung = [for (final r in reihe) r.kgProStunde];
@@ -330,10 +387,12 @@ EinmessStand einmessStandAus(
     leistungKgH: reihe.isEmpty ? null : _mittel(leistung),
     ausbeute: reihe.isEmpty ? null : _mittel(ausbeute),
     streuungLeistung: reihe.length > 1 ? streuungVon(leistung) : null,
-    streuungAusbeute: reihe.length > 1 ? streuungVon(ausbeute) : null,
+    streuungAusbeute:
+        reihe.length > 1 ? standardabweichungVon(ausbeute) : null,
     letzteVolle: letzteVolle,
     abweichungAm: abweichung,
     abweichungDurchDauer: durchDauer,
+    dauerPruefungen: _letztePruefungen(pruefungen),
   );
 }
 
@@ -653,11 +712,22 @@ Future<EinmessLage> einmessLageLaden(
   );
 }
 
+String _punkte(double? anteil) {
+  if (anteil == null) return '—';
+  // Auf eine Nachkommastelle — 0,0200000001 ist „2".
+  final zehntel = (anteil * 1000).round();
+  final text = zehntel % 10 == 0
+      ? '${zehntel ~/ 10}'
+      : '${zehntel ~/ 10},${zehntel % 10}';
+  return '$text Prozentpunkte';
+}
+
 /// Was der Stand bedeutet, in einem Absatz — für den Artikel und seine
 /// Statistik.
 String einmessText(EinmessStand s) {
   String p(double? a) => a == null ? '—' : Format.prozent(a, nachkomma: 0);
-  final grenze = p(kEinmessenStreuung);
+  final grenze = 'bei der Leistung höchstens ${p(kEinmessenStreuung)}, '
+      'bei der Ausbeute höchstens ${_punkte(kEinmessenAusbeuteStreuung)}';
   final neu = s.neuAb == null
       ? ''
       : ' Seit ${Format.datum(s.neuAb!)} wird neu eingemessen — ältere '
@@ -669,9 +739,10 @@ String einmessText(EinmessStand s) {
               '$kDauerAbweichungFolge. Mal in Folge um mehr als '
               '${p(kStichprobeAbweichung)} von der erwarteten ab — seitdem '
               'wird neu eingemessen.'
-          : ' Am ${Format.datum(s.abweichungAm!)} wich eine Erfassung um '
-              'mehr als ${p(kStichprobeAbweichung)} ab — seitdem wird neu '
-              'eingemessen.';
+          : ' Am ${Format.datum(s.abweichungAm!)} wich eine Erfassung ab '
+              '(Leistung um mehr als ${p(kStichprobeAbweichung)} oder '
+              'Ausbeute um mehr als ${_punkte(kStichprobeAusbeutePunkte)}) — '
+              'seitdem wird neu eingemessen.';
   if (s.eingemessen) {
     final n = s.stichproben;
     return [
@@ -679,10 +750,14 @@ String einmessText(EinmessStand s) {
           '${Format.zahl(s.leistungKgH!)} kg/h, Ausbeute ${p(s.ausbeute)}.',
       'Die $kEinmessenAnzahl Erfassungen streuen um '
           '${p(s.streuungLeistung)} (Leistung) und '
-          '${p(s.streuungAusbeute)} (Ausbeute), erlaubt sind $grenze.',
+          '${_punkte(s.streuungAusbeute)} (Ausbeute) — erlaubt sind '
+          '$grenze.',
       'Zu erfassen sind nur noch Stichproben — zufällig etwa jede '
           '$kStichprobeJede. Produktion, spätestens die '
-          '$kStichprobeSpaetestens.',
+          '$kStichprobeSpaetestens. Neu eingemessen wird, wenn eine volle '
+          'Erfassung bei der Leistung um mehr als '
+          '${p(kStichprobeAbweichung)} oder bei der Ausbeute um mehr als '
+          '${_punkte(kStichprobeAusbeutePunkte)} abweicht.',
       'Sonst reichen auf dem Handy „Gestartet" und „Aufgelegt fertig"; weicht '
           'die Dauer $kDauerAbweichungFolge-mal in Folge um mehr als '
           '${p(kStichprobeAbweichung)} ab, wird neu eingemessen.',
@@ -698,19 +773,19 @@ String einmessText(EinmessStand s) {
         s.abweichungAm != null || s.neuAb != null ? ' seit dem Neu-Einmessen' : '';
     return 'Noch keine volle Erfassung$seit (Rohware, Fertigware und Zeit). '
         'Nach '
-        '$kEinmessenAnzahl Erfassungen, die bei Leistung und Ausbeute um '
-        'höchstens $grenze streuen, ist der Artikel eingemessen und muss '
-        'nur noch als Stichprobe erfasst werden.$abweichung$neu';
+        '$kEinmessenAnzahl Erfassungen, die wenig streuen ($grenze), ist '
+        'der Artikel eingemessen und muss nur noch als Stichprobe erfasst '
+        'werden.$abweichung$neu';
   }
   if (s.streutZuSehr) {
     return 'Die letzten $kEinmessenAnzahl Erfassungen streuen zu sehr: '
         'Leistung ${p(s.streuungLeistung)}, Ausbeute '
-        '${p(s.streuungAusbeute)} — erlaubt sind $grenze. Weiter voll '
+        '${_punkte(s.streuungAusbeute)} — erlaubt sind $grenze. Weiter voll '
         'erfassen; sobald $kEinmessenAnzahl Erfassungen in Folge ruhig '
         'genug sind, ist der Artikel eingemessen.$abweichung$neu';
   }
   return 'Einmessen: ${s.anzahl} von $kEinmessenAnzahl vollen Erfassungen '
       '(Rohware, Fertigware und Zeit). Noch ${s.fehlen}, dann ist der '
-      'Artikel eingemessen, wenn die Werte um höchstens $grenze '
-      'streuen.$abweichung$neu';
+      'Artikel eingemessen, wenn die Werte wenig genug streuen '
+      '($grenze).$abweichung$neu';
 }

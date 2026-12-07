@@ -152,9 +152,19 @@ void main() {
     var lage = await einmessLageLaden(db);
     expect(lage.eingemessen('p1'), isTrue, reason: 'erst einmal daneben');
 
+    // Bis hierher zu sehen: Dauer gegen erwartet, je Kurz-Erfassung.
+    expect(
+      [
+        for (final d in lage.standVon('p1').dauerPruefungen)
+          (d.istMinuten, d.sollMinuten),
+      ],
+      [(90.0, 60.0), (65.0, 60.0), (90.0, 60.0)],
+    );
+
     await kurz(DateTime(2026, 10, 8), '06:00', '06:40'); // −33 %
     lage = await einmessLageLaden(db);
     final s = lage.standVon('p1');
+    expect(s.dauerPruefungen, hasLength(4));
     expect(s.eingemessen, isFalse);
     expect(s.anzahl, 0);
     expect(s.abweichungAm, DateTime(2026, 10, 8));

@@ -770,16 +770,19 @@ Ein Artikel muss nicht für immer erfasst werden. Sobald seine Werte stehen,
 ist er **eingemessen**, und nur noch Stichproben sind zu erfassen:
 
 - **Eingemessen** ist ein Artikel, wenn seine letzten 10 vollen Erfassungen
-  (Rohware, Fertigware und Zeit) bei Leistung (kg/h) und Ausbeute jeweils um
-  höchstens 10 % streuen (Standardabweichung je Mittelwert). Bis dahin zeigt
+  (Rohware, Fertigware und Zeit) bei der Leistung (kg/h) um höchstens 10 %
+  streuen (Standardabweichung je Mittelwert) und bei der Ausbeute um
+  höchstens 2,5 Prozentpunkte (Standardabweichung) — passend zur Grenze der
+  Stichproben von 5 Prozentpunkten. Bis dahin zeigt
   die Produktionserfassung „Einmessen 4/10".
 - **Stichproben**: Von den Produktionen eines eingemessenen Artikels ist
   zufällig etwa jede 12. zu erfassen, spätestens die 20. ohne volle
   Erfassung. Gezählt wird nach Produktionen, nicht nach Wochen — ein Artikel,
   der selten läuft, wird nicht öfter geprüft. Ob eine Produktion gezogen ist,
   hängt fest an der Produktion und ändert sich nicht.
-- **Neu eingemessen** wird, wenn eine volle Erfassung um mehr als 20 % von
-  den eingemessenen Werten abweicht. Diese Erfassung ist die erste der neuen
+- **Neu eingemessen** wird, wenn eine volle Erfassung bei der Leistung um
+  mehr als 20 % oder bei der Ausbeute um mehr als 5 Prozentpunkte (80 % →
+  unter 75 %) von den eingemessenen Werten abweicht. Diese Erfassung ist die erste der neuen
   Reihe. Außerdem nach jeder neuen Freigabe aus der Produktentwicklung für
   einen vorhandenen Artikel (neue Rezeptur) und von Hand mit „Neu einmessen"
   im Artikel oder in der Artikelstatistik, etwa nach einem Umbau der Anlage.
@@ -795,7 +798,9 @@ ist er **eingemessen**, und nur noch Stichproben sind zu erfassen:
   zählt nie für Ausbeute oder Leistung der Planung, nur für die Dauer in
   Plan gegen Ist. Weicht ihre Dauer zweimal in Folge um mehr als 20 % von
   der erwarteten ab (geplante Rohware ÷ eingemessene Leistung), wird neu
-  eingemessen. Ein Ergebnis mit Kurz-Erfassung hat Fassung 5 des Formats —
+  eingemessen. Die letzten Kurz-Erfassungen stehen mit Dauer gegen erwartet
+  im Bereich „Einmessung" (Artikel und Artikelstatistik) — ein Trend ist so
+  zu sehen, bevor es auslöst. Ein Ergebnis mit Kurz-Erfassung hat Fassung 5 des Formats —
   ein älterer Planer liest es nicht.
 - **Grün im Board** wird eine Produktion wie bisher durch eine Erfassung
   (auch eine Kurz-Erfassung) oder durch Abhaken. Eine eingemessene

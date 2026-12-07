@@ -7,6 +7,7 @@ import '../../core/theme/app_stil.dart';
 import '../../core/ui/bausteine.dart';
 import '../../core/ui/fehler_anzeige.dart';
 import '../../core/ui/rueckgaengig.dart';
+import '../../core/utils/format.dart';
 import 'einmessung.dart';
 
 /// Wo jeder Artikel beim Einmessen steht und welche Produktion zu erfassen
@@ -82,6 +83,10 @@ class EinmessBereich extends ConsumerWidget {
             const SizedBox(height: 8),
           ],
           Text(einmessText(s)),
+          if (s.dauerPruefungen.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _DauerPruefungen(pruefungen: s.dauerPruefungen),
+          ],
         ],
       ),
     );
@@ -112,3 +117,81 @@ class EinmessBereich extends ConsumerWidget {
     }
   }
 }
+
+/// Die letzten Kurz-Erfassungen: Dauer gegen erwartet (geplante Rohware ÷
+/// eingemessene Leistung). Ein Trend ist so zu sehen, bevor
+/// [kDauerAbweichungFolge]-mal in Folge neu einmessen lässt.
+class _DauerPruefungen extends StatelessWidget {
+  const _DauerPruefungen({required this.pruefungen});
+
+  final List<DauerPruefung> pruefungen;
+
+  static String _hm(double minuten) {
+    final m = minuten.round();
+    return '${m ~/ 60}:${(m % 60).toString().padLeft(2, '0')} h';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final grau = theme.colorScheme.onSurfaceVariant;
+    final warnung = AppFarben.von(context).warnung;
+    final zahlen = theme.textTheme.bodySmall?.copyWith(
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    return Column(
+      key: const ValueKey('dauer-pruefungen'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Kurz-Erfassungen: Dauer gegen erwartet',
+          style: theme.textTheme.labelLarge,
+        ),
+        const SizedBox(height: 4),
+        for (final d in pruefungen.reversed)
+          Builder(
+            builder: (context) {
+              final abw = d.sollMinuten <= 0
+                  ? 0.0
+                  : d.istMinuten / d.sollMinuten - 1;
+              final daneben = abw.abs() > kStichprobeAbweichung;
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 82,
+                      child: Text(Format.datum(d.datum), style: zahlen),
+                    ),
+                    Expanded(
+                      child: Text(
+                        '${_hm(d.istMinuten)} statt ${_hm(d.sollMinuten)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: zahlen?.copyWith(color: grau),
+                      ),
+                    ),
+                    Text(
+                      '${abw >= 0 ? '+' : '−'}'
+                      '${Format.prozent(abw.abs(), nachkomma: 0)}',
+                      style: zahlen?.copyWith(
+                        color: daneben ? warnung : grau,
+                        fontWeight: daneben ? FontWeight.w700 : null,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        Text(
+          'Über ${Format.prozent(kStichprobeAbweichung, nachkomma: 0)} ist '
+          'hervorgehoben; $kDauerAbweichungFolge-mal in Folge lässt neu '
+          'einmessen.',
+          style: theme.textTheme.bodySmall?.copyWith(color: grau),
+        ),
+      ],
+    );
+  }
+}
+
