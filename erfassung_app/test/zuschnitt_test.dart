@@ -116,6 +116,9 @@ void main() {
       expect((b.width, b.height), (20, 20));
       expect(rot(b.getPixel(5, 10)), isTrue);
       expect(rot(b.getPixel(14, 10)), isTrue);
+      // Ohne Aufnahmedaten — ein schlichtes JPEG für den Planer.
+      final exif = img.decodeJpgExif(File(ziel).readAsBytesSync());
+      expect(exif == null || exif.isEmpty, isTrue);
     });
 
     test('drehen: im Uhrzeigersinn — links landet oben', () async {

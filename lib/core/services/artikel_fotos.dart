@@ -88,7 +88,18 @@ Uint8List? fotoSaeubern(Uint8List bytes) {
     final ifd = alt.imageIfd;
     if (ifd.hasOrientation) neu.imageIfd.orientation = ifd.orientation;
     final sauber = img.injectJpgExif(bytes, neu);
-    if (sauber != null && istJpeg(sauber)) return sauber;
+    // Nur behalten, was sich wirklich wieder lesen lässt — in gleicher
+    // Größe. Sonst neu rechnen statt ein kaputtes Bild zu speichern: Ein
+    // am Handy zugeschnittenes Foto trug die Aufnahmedaten neu geschrieben,
+    // und das Einsetzen machte daraus eine Datei, die niemand mehr las.
+    if (sauber != null && istJpeg(sauber)) {
+      final pruef = img.JpegDecoder().startDecode(sauber);
+      if (pruef != null &&
+          pruef.width == kopf.width &&
+          pruef.height == kopf.height) {
+        return sauber;
+      }
+    }
   } catch (_) {
     // Ungewöhnlich aufgebaut — dann eben neu rechnen.
   }

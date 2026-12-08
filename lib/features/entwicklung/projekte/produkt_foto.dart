@@ -5,6 +5,7 @@ import '../../../core/database/database.dart';
 import '../../../core/services/auto_backup_trigger.dart';
 import '../../../core/theme/app_stil.dart';
 import '../../../core/ui/bausteine.dart';
+import '../../../core/ui/foto_kachel.dart' show fotoGrossZeigen;
 import '../../../core/utils/fehler_text.dart';
 import '../daten/dateien.dart';
 import '../freigabe/produktfoto_artikel.dart';
@@ -319,7 +320,26 @@ class ProduktFoto extends ConsumerWidget {
       inhalt = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(height: 180, child: FotoAnsicht(dateiId: bildId)),
+          // Antippen zeigt es groß — mit Zoom.
+          Tooltip(
+            message: 'Groß zeigen',
+            child: InkWell(
+              key: const ValueKey('foto-gross'),
+              borderRadius: AppMasse.ecken,
+              onTap: () async {
+                final bytes =
+                    await ref.read(dateiInhaltProvider(bildId).future);
+                if (bytes == null || !context.mounted) return;
+                await fotoGrossZeigen(
+                  context,
+                  bild: bytes,
+                  titel: 'Produktfoto',
+                  untertitel: projekt.name,
+                );
+              },
+              child: SizedBox(height: 180, child: FotoAnsicht(dateiId: bildId)),
+            ),
+          ),
           const SizedBox(height: 6),
           Row(
             children: [

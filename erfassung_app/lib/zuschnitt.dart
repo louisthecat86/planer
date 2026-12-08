@@ -77,6 +77,9 @@ Future<void> bildZuschneiden(String quelle, String ziel, Zuschnitt z) {
       width: p.breite,
       height: p.hoehe,
     );
+    // Ohne Aufnahmedaten: gedreht ist schon, und Ort oder Kamera braucht
+    // der Planer nicht. So bleibt die Datei ein schlichtes JPEG.
+    bild.exif = img.ExifData();
     File(ziel).writeAsBytesSync(img.encodeJpg(bild, quality: kFotoQualitaet));
   });
 }

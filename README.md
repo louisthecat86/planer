@@ -511,7 +511,8 @@ eigenen Passwort gesperrt; seine Daten liegen in eigenen Tabellen
   selbst: Rezeptur (ein abgeschlossener Stand), Nährwerte (alle Zutaten des
   Stands mit Werten), Sensorik (Aussehen, Geruch, Geschmack, Konsistenz),
   Produktfoto, Prozess, Spezifikation und Artikel (Freigabe) sieht die App
-  dem Projekt an. Das Produktfoto lässt sich mit „Später" zurückstellen,
+  dem Projekt an. Ein Klick aufs Produktfoto zeigt es groß, mit Zoom. Das
+  Produktfoto lässt sich mit „Später" zurückstellen,
   solange es keins gibt: Es bleibt offen, „Als Nächstes" geht aber weiter,
   und der Kopf zeigt „Produktfoto fehlt noch". „Etikett erstellt" klappt
   die zwölf Pflichtangaben nach LMIV auf und ist erledigt,
@@ -922,7 +923,8 @@ gezeigte Woche oder den gezeigten Tag, per QR-Code oder als Datei
    Vierteldrehungen drehen — „Übernehmen" speichert den Ausschnitt,
    „Zurück" behält das ganze Foto, der Papierkorb verwirft es. Unter
    „Fotos" stehen alle als Raster zum Ansehen, nachträglichen Zuschneiden
-   (Schere-Symbol in der großen Ansicht) und Löschen. Ein Foto, das schon
+   (Schere-Symbol in der großen Ansicht) und Löschen. Ein zugeschnittenes
+   Foto trägt keine Aufnahmedaten mehr. Ein Foto, das schon
    an den Planer ging, ändert das Zuschneiden dort nicht mehr.
 5. **„An PC"** zeigt, was in die Datei geht (Produktionen, Maschinenwerte,
    Prozessketten, Fotos) und was noch läuft. **„Per E-Mail an den PC"**
