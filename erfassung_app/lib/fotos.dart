@@ -7,6 +7,8 @@ import 'bausteine.dart';
 import 'kamera.dart';
 import 'modell.dart';
 import 'stil.dart';
+import 'zuschneiden_seite.dart';
+import 'zuschnitt.dart';
 
 // Fotos: aus der laufenden Produktion eines Artikels und Musterfotos. Die
 // Kamera-App des Handys nimmt auf, die App bekommt das Bild verkleinert
@@ -32,6 +34,46 @@ String fotoTitel(ErfasstesFoto f) => switch (f.art) {
           : 'Musterfoto · ${f.bezeichnung}',
     };
 
+/// Gleich nach der Aufnahme: das Foto zuschneiden, so lassen oder
+/// verwerfen. Gibt den Pfad des Bilds zurück, das bleibt — null:
+/// verworfen. Geht das Zuschneiden schief, bleibt das Foto, wie es ist.
+Future<String?> fotoNachAufnahme(BuildContext context, String pfad) async {
+  if (!context.mounted) return pfad;
+  final antwort = await Navigator.of(context).push<ZuschneidenAntwort>(
+    MaterialPageRoute<ZuschneidenAntwort>(
+      builder: (_) => ZuschneidenSeite(
+        bild: FileImage(File(pfad)),
+        verwerfbar: true,
+      ),
+    ),
+  );
+  if (antwort != null && antwort.verwerfen) {
+    try {
+      await File(pfad).delete();
+    } on FileSystemException {
+      // Android räumt den Zwischenspeicher selbst auf.
+    }
+    return null;
+  }
+  final z = antwort?.zuschnitt;
+  if (z == null || z.unveraendert) return pfad;
+  final ziel = '${pfad}_zugeschnitten.jpg';
+  try {
+    await bildZuschneiden(pfad, ziel, z);
+  } catch (_) {
+    if (context.mounted) {
+      melde(context, 'Zuschneiden ging nicht — das Foto bleibt, wie es ist.');
+    }
+    return pfad;
+  }
+  try {
+    await File(pfad).delete();
+  } on FileSystemException {
+    // Siehe oben.
+  }
+  return ziel;
+}
+
 /// Öffnet die Kamera für ein Foto aus der Produktion des Artikels und
 /// sagt, was daraus wurde.
 Future<void> produktionsfotoAufnehmen(
@@ -46,6 +88,7 @@ Future<void> produktionsfotoAufnehmen(
       artikelId: artikelId,
       artikel: artikel,
       produktionId: produktionId,
+      nachAufnahme: (pfad) => fotoNachAufnahme(context, pfad),
     );
     if (neu && context.mounted) melde(context, 'Foto gespeichert: $artikel');
   } on FotoFehler catch (e) {
@@ -95,7 +138,10 @@ Future<void> musterfotoAufnehmen(
   );
   if (bezeichnung == null || !context.mounted) return;
   try {
-    final neu = await modell.fotoAufnehmen(bezeichnung: bezeichnung);
+    final neu = await modell.fotoAufnehmen(
+      bezeichnung: bezeichnung,
+      nachAufnahme: (pfad) => fotoNachAufnahme(context, pfad),
+    );
     if (neu && context.mounted) melde(context, 'Musterfoto gespeichert.');
   } on FotoFehler catch (e) {
     if (context.mounted) melde(context, e.meldung);
@@ -242,14 +288,27 @@ Future<void> fotoZeigen(
       ),
     );
 
-/// Ein Foto groß — zum Hineinzoomen, mit Löschen.
-class _FotoSeite extends StatelessWidget {
+/// Ein Foto groß — zum Hineinzoomen, mit Zuschneiden und Löschen.
+class _FotoSeite extends StatefulWidget {
   const _FotoSeite({required this.modell, required this.foto});
 
   final ErfassungsModell modell;
   final ErfasstesFoto foto;
 
-  Future<void> _loeschen(BuildContext context) async {
+  @override
+  State<_FotoSeite> createState() => _FotoSeiteState();
+}
+
+class _FotoSeiteState extends State<_FotoSeite> {
+  ErfassungsModell get _modell => widget.modell;
+
+  /// Nach dem Zuschneiden der neue Stand — mit der neuen Größe.
+  ErfasstesFoto get _foto => _modell.stand.fotos[widget.foto.id] ?? widget.foto;
+
+  /// Zählt hoch, wenn das Bild neu ist: So lädt die Ansicht die Datei neu.
+  int _fassung = 0;
+
+  Future<void> _loeschen() async {
     final ok = await nachfragen(
       context,
       titel: 'Foto löschen?',
@@ -258,23 +317,57 @@ class _FotoSeite extends StatelessWidget {
       gefaehrlich: true,
     );
     if (!ok) return;
-    await modell.fotoLoeschen(foto.id);
-    if (context.mounted) Navigator.of(context).pop();
+    await _modell.fotoLoeschen(_foto.id);
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _zuschneiden() async {
+    final datei = _modell.fotoDatei(_foto.id);
+    if (datei == null) return;
+    final antwort = await Navigator.of(context).push<ZuschneidenAntwort>(
+      MaterialPageRoute<ZuschneidenAntwort>(
+        builder: (_) => ZuschneidenSeite(bild: FileImage(datei)),
+      ),
+    );
+    final z = antwort?.zuschnitt;
+    if (z == null || z.unveraendert) return;
+    try {
+      await _modell.fotoZuschneiden(_foto.id, z);
+    } on FotoFehler catch (e) {
+      if (mounted) melde(context, e.meldung);
+      return;
+    }
+    // Dieselbe Datei, neues Bild: Die zwischengespeicherten Bilder —
+    // auch die kleinen in den Kacheln — gelten nicht mehr.
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+    if (!mounted) return;
+    setState(() => _fassung++);
+    melde(context, 'Foto zugeschnitten.');
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final f = theme.colorScheme;
-    final datei = modell.fotoDatei(foto.id);
+    final foto = _foto;
+    final datei = _modell.fotoDatei(foto.id);
     return Scaffold(
       appBar: AppBar(
         title: Text(fotoTitel(foto)),
         actions: [
+          if (datei != null)
+            IconButton(
+              key: const ValueKey('foto-zuschneiden'),
+              tooltip: 'Zuschneiden',
+              onPressed: _zuschneiden,
+              icon: const Icon(Icons.crop),
+            ),
           IconButton(
             key: const ValueKey('foto-loeschen'),
             tooltip: 'Foto löschen',
-            onPressed: () => _loeschen(context),
+            onPressed: _loeschen,
             icon: const Icon(Icons.delete_outline),
           ),
         ],
@@ -287,6 +380,7 @@ class _FotoSeite extends StatelessWidget {
               child: datei == null
                   ? const Icon(Icons.broken_image_outlined, size: 48)
                   : InteractiveViewer(
+                      key: ValueKey('foto-gross-$_fassung'),
                       maxScale: 6,
                       child: Image.file(
                         datei,

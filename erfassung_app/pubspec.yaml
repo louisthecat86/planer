@@ -4,7 +4,7 @@ description: >-
   Maschineneinstellungen und Fotos direkt an der Anlage erfassen, ohne
   Netz.
 publish_to: none
-version: 1.12.0+14
+version: 1.13.0+15
 
 environment:
   sdk: ^3.5.0
@@ -20,6 +20,9 @@ dependencies:
   # Fotos: ruft die Kamera-App des Handys auf und bekommt das Bild
   # verkleinert zurück — ohne Kamera-Berechtigung, ohne Netz.
   image_picker: ^1.1.2
+  # Fotos zuschneiden und drehen (zuschnitt.dart) — reines Dart, ohne
+  # eigene Android-Teile; dieselbe Fassung nutzt der Planer.
+  image: ^4.3.0
   # Der Ordner der App für den Stand der Erfassung und die Fotos.
   path_provider: ^2.1.0
   # Das Paket per Kamera von den QR-Codes am Bildschirm des Planers

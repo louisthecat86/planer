@@ -917,8 +917,13 @@ gezeigte Woche oder den gezeigten Tag, per QR-Code oder als Datei
    Handys (dafür braucht die App keine Kamera-Berechtigung — die fragt erst
    der QR-Scanner ab); das Bild kommt
    verkleinert zurück — längere Kante 1600 px, JPEG, rund 300 KB — und liegt
-   im Ordner der App. Unter „Fotos" stehen alle als Raster zum Ansehen und
-   Löschen.
+   im Ordner der App. Gleich nach der Aufnahme öffnet sich **Zuschneiden**:
+   Ecken oder Kanten des Rahmens ziehen, innen verschieben, in
+   Vierteldrehungen drehen — „Übernehmen" speichert den Ausschnitt,
+   „Zurück" behält das ganze Foto, der Papierkorb verwirft es. Unter
+   „Fotos" stehen alle als Raster zum Ansehen, nachträglichen Zuschneiden
+   (Schere-Symbol in der großen Ansicht) und Löschen. Ein Foto, das schon
+   an den Planer ging, ändert das Zuschneiden dort nicht mehr.
 5. **„An PC"** zeigt, was in die Datei geht (Produktionen, Maschinenwerte,
    Prozessketten, Fotos) und was noch läuft. **„Per E-Mail an den PC"**
    öffnet die E-Mail-App des Handys mit Empfänger, Betreff und der

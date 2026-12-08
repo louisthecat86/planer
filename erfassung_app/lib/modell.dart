@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'kamera.dart';
 import 'stand.dart';
+import 'zuschnitt.dart';
 
 /// Das Ergebnis als Datei: was darin steht, die Bytes zum Speichern und
 /// wie viele Fotos fehlen, weil ihr Bild nicht mehr auf dem Handy liegt.
@@ -232,11 +233,16 @@ class ErfassungsModell extends ChangeNotifier {
   /// [bezeichnung]. Gibt zurück, ob ein Foto dazugekommen ist — false,
   /// wenn an der Kamera abgebrochen wurde. Wirft einen [FotoFehler], wenn
   /// es nicht geht.
+  ///
+  /// [nachAufnahme] bekommt den Pfad des Bilds, bevor es abgelegt wird —
+  /// etwa zum Zuschneiden — und gibt den Pfad des Bilds zurück, das bleibt;
+  /// null: verwerfen.
   Future<bool> fotoAufnehmen({
     String? artikelId,
     String? artikel,
     String? produktionId,
     String? bezeichnung,
+    Future<String?> Function(String pfad)? nachAufnahme,
   }) async {
     final kamera = _kamera;
     if (kamera == null || _fotoOrdner == null) {
@@ -256,7 +262,7 @@ class ErfassungsModell extends ChangeNotifier {
     // wieder (fotosAufraeumen).
     _stand.fotoWartend = foto;
     await _geaendert();
-    final String? pfad;
+    String? pfad;
     try {
       pfad = await kamera.aufnehmen();
     } catch (_) {
@@ -264,7 +270,27 @@ class ErfassungsModell extends ChangeNotifier {
       await _geaendert();
       rethrow;
     }
+    if (pfad != null && nachAufnahme != null) pfad = await nachAufnahme(pfad);
     return _fotoAblegen(foto, pfad);
+  }
+
+  /// Schneidet das Bild des Fotos [id] nach [zuschnitt] zu und ersetzt es.
+  /// Wirft einen [FotoFehler], wenn es nicht geht.
+  Future<void> fotoZuschneiden(String id, Zuschnitt zuschnitt) async {
+    final foto = _stand.fotos[id];
+    final datei = fotoDatei(id);
+    if (foto == null || datei == null || zuschnitt.unveraendert) return;
+    final neu = File('${datei.path}.neu');
+    try {
+      await bildZuschneiden(datei.path, neu.path, zuschnitt);
+      await neu.rename(datei.path);
+    } on FileSystemException catch (e) {
+      throw FotoFehler('Das Foto ließ sich nicht speichern: ${e.message}');
+    } on FormatException catch (e) {
+      throw FotoFehler(e.message);
+    }
+    _stand.fotoHinzu(foto, groesse: await datei.length());
+    await _geaendert();
   }
 
   /// Legt das Bild unter [pfad] als Datei des Fotos ab.
