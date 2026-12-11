@@ -381,9 +381,14 @@ class PaketSchritt {
     this.abteilungFarbe,
     this.prozessschritt,
     this.felder = const [],
+    this.folgeschritt = false,
   });
 
   final String id;
+
+  /// Der Schritt liegt hinter dem Zwischenabschluss — er gehört zum
+  /// Folgeschritt, nicht zu Abschnitt 1.
+  final bool folgeschritt;
 
   /// Die Position in der Kette, ab 1.
   final int nummer;
@@ -416,6 +421,7 @@ class PaketSchritt {
         'anlage': anlage,
         if (prozessschritt != null) 'prozessschritt': prozessschritt,
         'felder': [for (final f in felder) f.toJson()],
+        if (folgeschritt) 'folge': true,
       };
 
   static PaketSchritt ausJson(JsonObjekt j) {
@@ -431,6 +437,7 @@ class PaketSchritt {
       felder: [
         for (final f in jsonListe(j, 'felder', wo)) PaketFeld.ausJson(f),
       ],
+      folgeschritt: j['folge'] == true,
     );
   }
 }

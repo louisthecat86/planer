@@ -198,10 +198,18 @@ class MaschinenKnopf extends StatelessWidget {
     super.key,
     required this.modell,
     required this.artikel,
+    this.teil = KettenTeil.alles,
   });
 
   final ErfassungsModell modell;
   final PaketArtikel artikel;
+
+  /// Bei Artikeln mit Zwischenabschluss: nur die Schritte des Abschnitts,
+  /// der gerade erfasst wird.
+  final KettenTeil teil;
+
+  bool get _geteilt =>
+      teil != KettenTeil.alles && artikel.schritte.any((s) => s.folgeschritt);
 
   @override
   Widget build(BuildContext context) => FilledButton.tonalIcon(
@@ -211,28 +219,62 @@ class MaschinenKnopf extends StatelessWidget {
         ),
         onPressed: () => Navigator.of(context).push(
           MaterialPageRoute<void>(
-            builder: (_) => SchritteSeite(modell: modell, artikel: artikel),
+            builder: (_) => SchritteSeite(
+              modell: modell,
+              artikel: artikel,
+              teil: teil,
+            ),
           ),
         ),
         icon: const Icon(Icons.precision_manufacturing_outlined),
-        label: const Text('Maschineneinstellungen'),
+        label: Text(
+          !_geteilt
+              ? 'Maschineneinstellungen'
+              : teil == KettenTeil.folgeschritt
+                  ? 'Maschineneinstellungen · Folgeschritt'
+                  : 'Maschineneinstellungen · Abschnitt 1',
+        ),
       );
+}
+
+/// Welcher Teil der Prozesskette gezeigt wird. Bei Artikeln ohne
+/// Zwischenabschluss immer die ganze.
+enum KettenTeil {
+  /// Die ganze Kette.
+  alles,
+
+  /// Bis zum Zwischenabschluss — die Linie.
+  abschnitt1,
+
+  /// Nach dem Zwischenabschluss.
+  folgeschritt,
 }
 
 /// Die Prozesskette eines Artikels mit ihren Maschineneinstellungen —
 /// als Zeitstrahl: je Schritt die Anlage, ihre Platten und ihre Werte als
 /// Kacheln. Antippen ändert einen Wert; geänderte stehen grün da.
 class SchritteSeite extends StatefulWidget {
-  const SchritteSeite({super.key, required this.modell, required this.artikel});
+  const SchritteSeite({
+    super.key,
+    required this.modell,
+    required this.artikel,
+    this.teil = KettenTeil.alles,
+  });
 
   final ErfassungsModell modell;
   final PaketArtikel artikel;
+
+  /// Nur Abschnitt 1 oder nur der Folgeschritt — siehe [KettenTeil].
+  final KettenTeil teil;
 
   @override
   State<SchritteSeite> createState() => _SchritteSeiteState();
 }
 
 class _SchritteSeiteState extends State<SchritteSeite> {
+  /// Trotz [SchritteSeite.teil] die ganze Kette zeigen.
+  bool _alle = false;
+
   @override
   void initState() {
     super.initState();
@@ -334,6 +376,17 @@ class _SchritteSeiteState extends State<SchritteSeite> {
             artikel.schritte.map(stand.geaendertIn).fold(0, (s, n) => s + n) +
                 stand.kettenAenderungenIn(artikel.id);
         final bleiben = kette.where((k) => !k.entfernt).length;
+        // Mit Zwischenabschluss nur der Teil, der gerade dran ist — neu
+        // hinzugefügte Maschinen bleiben immer zu sehen.
+        final geteilt = widget.teil != KettenTeil.alles &&
+            artikel.schritte.any((s) => s.folgeschritt);
+        final folgeTeil = widget.teil == KettenTeil.folgeschritt;
+        final sichtbar = geteilt && !_alle
+            ? [
+                for (final k in kette)
+                  if (k.neu || k.schritt.folgeschritt == folgeTeil) k,
+              ]
+            : kette;
         final fotosHier = stand.fotosVon(artikel.id).length;
         final fotoSchonDa = fotosHier == 0 &&
             (stand.paket?.fotosImPlanerVon(artikel.id) ?? 0) > 0;
@@ -393,11 +446,38 @@ class _SchritteSeiteState extends State<SchritteSeite> {
                     ],
                   ),
                 ),
-                for (final (i, k) in kette.indexed)
+                if (geteilt)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _alle
+                                ? 'Die ganze Kette.'
+                                : folgeTeil
+                                    ? 'Nur der Folgeschritt — nach dem '
+                                        'Zwischenabschluss.'
+                                    : 'Nur Abschnitt 1 — bis zum '
+                                        'Zwischenabschluss.',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: f.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          key: const ValueKey('kette-alle'),
+                          onPressed: () => setState(() => _alle = !_alle),
+                          child: Text(_alle ? 'Nur diesen Teil' : 'Alle'),
+                        ),
+                      ],
+                    ),
+                  ),
+                for (final (i, k) in sichtbar.indexed)
                   _KettenGlied(
                     schritt: k.schritt,
                     entfernt: k.entfernt,
-                    letztes: i == kette.length - 1 && katalog.isEmpty,
+                    letztes: i == sichtbar.length - 1 && katalog.isEmpty,
                     child: _SchrittKarte(
                       schritt: k.schritt,
                       neu: k.neu,

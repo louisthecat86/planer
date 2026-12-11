@@ -4,11 +4,14 @@ import 'package:drift/drift.dart' show Value;
 import 'package:erfassung_format/erfassung_format.dart'
     show ErfassteProduktion, ErfassungsArt, ErfassungsErgebnis, kFormatVersion;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:produktion_planer/core/constants/abteilungen.dart';
 import 'package:produktion_planer/core/constants/linien_ende.dart';
 import 'package:produktion_planer/core/database/database.dart';
 import 'package:produktion_planer/core/services/erledigt_service.dart';
 import 'package:produktion_planer/core/services/produktion_erfassen_service.dart';
 import 'package:produktion_planer/core/services/prozesskette_service.dart';
+import 'package:produktion_planer/features/board/board_providers.dart'
+    show BoardTask, kettenMitFolgeschritt, weitereFolgeschritte;
 import 'package:produktion_planer/features/erfassung/fertigware_offen.dart';
 import 'package:produktion_planer/features/handy_erfassung/handy_erfassung_dienst.dart';
 import 'package:produktion_planer/features/whiteboard/whiteboard_provider.dart'
@@ -499,6 +502,62 @@ void main() {
       );
       expect(v.produktionen.single.stand, ProduktionStand.fehlerhaft);
       expect(v.produktionen.single.hinweis, contains('Abschnitt 1'));
+    });
+  });
+
+  group('Board und Paket: zwei Schritte', () {
+    test('Kette geteilt, Folgeschritt wandert als Ganzes', () async {
+      final plan = await berechneSchrittPlan(
+        db: db,
+        productId: 'p1',
+        mengeKg: 85,
+        startTag: heute,
+      );
+      final wurzel = await erstelleTasksAusPlan(
+        db: db,
+        productId: 'p1',
+        schritte: plan.schritte,
+      );
+      expect(await kettenMitFolgeschritt(db, {'p1', 'p2'}), {wurzel});
+
+      final folge = await (db.select(db.productionTasks)
+            ..where((t) => t.folgeschritt.equals(true)))
+          .get();
+      expect(folge, hasLength(2));
+      final erster = folge.firstWhere((t) => t.abteilung == 'bratstrasse');
+      final karte = BoardTask(
+        id: erster.id,
+        productId: 'p1',
+        productName: 'Rouladen',
+        abteilung: Abteilung.bratstrasse,
+        datum: heute,
+        startZeit: null,
+        dauerMinuten: 60,
+        mengeKg: 85,
+        sortierung: 0,
+        status: 'geplant',
+        mitgliederIds: [erster.id],
+        kettenId: wurzel,
+        spurId: 'bratstrasse|',
+        folgeschritt: true,
+      );
+      final mit = await weitereFolgeschritte(db, karte);
+      expect([for (final t in mit) t.abteilung], ['verpackung']);
+    });
+
+    test('Schritte im Paket kennen ihren Abschnitt', () async {
+      final paket = await HandyErfassungDienst(db).paketErstellen(
+        von: heute,
+        bis: heute,
+        jetzt: heute,
+      );
+      final artikel = paket.artikel.firstWhere((a) => a.id == 'p1');
+      expect(
+        [for (final s in artikel.schritte) s.folgeschritt],
+        [false, false, true, true],
+      );
+      final gelesen = paket.artikel.firstWhere((a) => a.id == 'p2');
+      expect(gelesen.schritte.single.folgeschritt, isFalse);
     });
   });
 }

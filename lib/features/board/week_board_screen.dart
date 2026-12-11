@@ -375,19 +375,51 @@ class _WeekBoardScreenState extends ConsumerState<WeekBoardScreen> {
     if (task.datum == ziel && !anlageWechselt && !abteilungWechselt) return;
 
     final db = ref.read(databaseProvider);
-    await (db.update(db.productionTasks)
-          ..where((t) => t.id.isIn(task.mitgliederIds)))
-        .write(
-      ProductionTasksCompanion(
-        datum: Value(ziel),
-        maschineId:
-            anlageWechselt ? Value(zielSpur.maschineId) : const Value.absent(),
-        abteilung: abteilungWechselt
-            ? Value(zielSpur.abteilung.dbValue)
-            : const Value.absent(),
-        updatedAt: Value(DateTime.now()),
-      ),
-    );
+    // Der Folgeschritt wandert als Ganzes: Seine übrigen Karten rücken um
+    // dieselbe Zahl Tage mit, der Abstand zwischen ihnen bleibt.
+    final tage = ziel.difference(task.datum).inHours / 24;
+    final mit = task.folgeschritt && tage.round() != 0
+        ? await weitereFolgeschritte(db, task)
+        : const <ProductionTask>[];
+    final jetzt = DateTime.now();
+    await db.transaction(() async {
+      await (db.update(db.productionTasks)
+            ..where((t) => t.id.isIn(task.mitgliederIds)))
+          .write(
+        ProductionTasksCompanion(
+          datum: Value(ziel),
+          maschineId: anlageWechselt
+              ? Value(zielSpur.maschineId)
+              : const Value.absent(),
+          abteilung: abteilungWechselt
+              ? Value(zielSpur.abteilung.dbValue)
+              : const Value.absent(),
+          updatedAt: Value(jetzt),
+        ),
+      );
+      for (final t in mit) {
+        await (db.update(db.productionTasks)
+              ..where((x) => x.id.equals(t.id)))
+            .write(
+          ProductionTasksCompanion(
+            datum: Value(tagPlus(t.datum, tage.round())),
+            updatedAt: Value(jetzt),
+          ),
+        );
+      }
+    });
+    if (mit.isNotEmpty && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Folgeschritt verschoben — '
+            '${mit.length == 1 ? 'eine weitere Karte rückt' : '${mit.length} weitere Karten rücken'} '
+            'mit.',
+          ),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
     ref
         .read(autoBackupTriggerProvider)
         .fireDebounced(reason: 'Auftrag verschoben');
@@ -1635,9 +1667,13 @@ class _KartenInhalt extends ConsumerWidget {
             : null;
     const stichprobeHinweis = 'Stichprobe: Der Artikel ist eingemessen, '
         'diese Produktion bitte voll erfassen.';
-    const folgeHinweis = 'Folgeschritt: läuft nach dem Zwischenabschluss '
-        'der Prozesskette — frei verschiebbar, eigene Erfassung (Start, Ende '
-        'Auflegen, Ende VPK, Fertigware).';
+    const folgeHinweis = 'Folgeschritt (Abschnitt 2): läuft nach dem '
+        'Zwischenabschluss der Prozesskette — eigene Erfassung (Start, Ende '
+        'Auflegen, Ende VPK, Fertigware). Verschieben nimmt alle Karten des '
+        'Folgeschritts mit.';
+    const abschnitt1Hinweis = 'Abschnitt 1 einer Produktion in zwei '
+        'Schritten: bis zum Zwischenabschluss. Der Folgeschritt steht als '
+        'eigene Karte im Board und lässt sich für sich verschieben.';
     // Erledigt: blassgrün hinterlegt und grün umrandet — so sieht man in
     // der ganzen Woche auf einen Blick, was schon durch ist.
     final erledigt = task.erledigt != null;
@@ -1689,15 +1725,23 @@ class _KartenInhalt extends ConsumerWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              if (task.folgeschritt) ...[
+              if (task.folgeschritt || task.abschnitt1) ...[
                 const SizedBox(width: 4),
                 Tooltip(
-                  message: folgeHinweis,
-                  child: Icon(
-                    Icons.subdirectory_arrow_right,
-                    key: const ValueKey('karte-folgeschritt'),
-                    size: 13,
-                    color: theme.colorScheme.onSurfaceVariant,
+                  message:
+                      task.folgeschritt ? folgeHinweis : abschnitt1Hinweis,
+                  child: Text(
+                    task.folgeschritt ? '2/2' : '1/2',
+                    key: ValueKey(
+                      task.folgeschritt
+                          ? 'karte-folgeschritt'
+                          : 'karte-abschnitt1',
+                    ),
+                    style: TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ],
@@ -1817,10 +1861,18 @@ class _KartenInhalt extends ConsumerWidget {
                               if (task.folgeschritt) ...[
                                 const SizedBox(height: 4),
                                 const StatusMarke(
-                                  'Folgeschritt',
+                                  '2/2 · Folgeschritt',
                                   key: ValueKey('karte-folgeschritt'),
                                   icon: Icons.subdirectory_arrow_right,
                                   hinweis: folgeHinweis,
+                                ),
+                              ] else if (task.abschnitt1) ...[
+                                const SizedBox(height: 4),
+                                const StatusMarke(
+                                  '1/2 · Abschnitt 1',
+                                  key: ValueKey('karte-abschnitt1'),
+                                  icon: Icons.flag_outlined,
+                                  hinweis: abschnitt1Hinweis,
                                 ),
                               ],
                               if (stichprobe) ...[

@@ -263,7 +263,11 @@ class _ZeitenSeiteState extends State<ZeitenSeite> with WidgetsBindingObserver {
               // Artikeln — darum ganz oben, wie im vollen Formular.
               if (artikel != null) ...[
                 const SizedBox(height: 12),
-                MaschinenKnopf(modell: widget.modell, artikel: artikel),
+                MaschinenKnopf(
+                  modell: widget.modell,
+                  artikel: artikel,
+                  teil: KettenTeil.abschnitt1,
+                ),
               ],
               const SizedBox(height: 12),
               Flaeche(

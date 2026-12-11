@@ -663,6 +663,10 @@ class HandyErfassungDienst {
       (jeArtikel[s.productId] ??= []).add(s);
     }
     final staende = await _feldStaende(schritte);
+    // Hinter dem Zwischenabschluss: der Folgeschritt.
+    final folge = {
+      for (final liste in jeArtikel.values) ...folgeschrittIds(liste),
+    };
     return [
       for (final p in produkte)
         if (jeArtikel[p.id] case final liste?)
@@ -682,6 +686,7 @@ class HandyErfassungDienst {
                   anlage: staende[s.id]!.anlage,
                   prozessschritt: _leerZuNull(s.prozessschritt),
                   felder: [for (final f in staende[s.id]!.felder) f.feld],
+                  folgeschritt: folge.contains(s.id),
                 ),
             ],
           ),

@@ -1084,4 +1084,24 @@ void main() {
       expect(e.mitFolgeschritt, isTrue);
     });
   });
+
+  test('Schritt des Folgeschritts geht hin und zurück', () {
+    const folge = PaketSchritt(
+      id: 's3',
+      nummer: 3,
+      abteilung: 'verpackung',
+      abteilungName: 'Verpackung',
+      anlage: 'Waage',
+      folgeschritt: true,
+    );
+    const linie = PaketSchritt(
+      id: 's1',
+      nummer: 1,
+      abteilung: 'bratstrasse',
+      abteilungName: 'Bratstraße',
+      anlage: 'Bratstraße',
+    );
+    expect(PaketSchritt.ausJson(folge.toJson()).folgeschritt, isTrue);
+    expect(PaketSchritt.ausJson(linie.toJson()).folgeschritt, isFalse);
+  });
 }

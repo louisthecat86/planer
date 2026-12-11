@@ -277,7 +277,11 @@ class _FolgeSeiteState extends State<FolgeSeite> with WidgetsBindingObserver {
               // ganz oben, wie in den anderen Formularen.
               if (artikel != null) ...[
                 const SizedBox(height: 12),
-                MaschinenKnopf(modell: widget.modell, artikel: artikel),
+                MaschinenKnopf(
+                  modell: widget.modell,
+                  artikel: artikel,
+                  teil: KettenTeil.folgeschritt,
+                ),
               ],
               const SizedBox(height: 12),
               Flaeche(

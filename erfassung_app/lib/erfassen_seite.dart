@@ -432,7 +432,11 @@ class _ErfassenSeiteState extends State<ErfassenSeite>
               // ganz oben.
               if (artikel != null) ...[
                 const SizedBox(height: 12),
-                MaschinenKnopf(modell: widget.modell, artikel: artikel),
+                MaschinenKnopf(
+                  modell: widget.modell,
+                  artikel: artikel,
+                  teil: KettenTeil.abschnitt1,
+                ),
               ],
               if (_entwurf case final e?) ...[
                 const SizedBox(height: 10),

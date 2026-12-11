@@ -100,7 +100,13 @@ class BoardTask {
     String? kettenId,
     required this.spurId,
     this.folgeschritt = false,
+    this.abschnitt1 = false,
   }) : kettenId = kettenId ?? parentTaskId ?? id;
+
+  /// Die Karte gehört zu Abschnitt 1 einer Produktion, die in zwei
+  /// Schritte geteilt ist — ihr Folgeschritt steht als eigene Karte im
+  /// Board.
+  final bool abschnitt1;
 
   /// Die Karte gehört zum Folgeschritt — hinter dem Zwischenabschluss der
   /// Prozesskette. Erledigt wird sie mit dessen Erfassung.
@@ -675,6 +681,10 @@ Future<List<BoardTask>> _ladeBoardTasks(
   final erledigtStand = fuerAnzeige
       ? await ErledigtService.stand(db, rows, wurzelVon: wurzelVon)
       : const <String, Erledigt>{};
+  // Ketten mit Folgeschritt — auch wenn er außerhalb des Zeitraums liegt.
+  final geteilt = fuerAnzeige
+      ? await kettenMitFolgeschritt(db, {for (final t in rows) t.productId})
+      : const <String>{};
 
   final perRow = <BoardTask>[];
   for (final t in rows) {
@@ -700,6 +710,8 @@ Future<List<BoardTask>> _ladeBoardTasks(
         kettenId: wurzelVon[t.id]?.id,
         spurId: _spurKey(abteilung.dbValue, t.maschineId, anlagenSpuren),
         folgeschritt: t.folgeschritt ?? false,
+        abschnitt1: !(t.folgeschritt ?? false) &&
+            geteilt.contains(wurzelVon[t.id]?.id ?? t.id),
       ),
     );
   }
@@ -755,6 +767,7 @@ Future<List<BoardTask>> _ladeBoardTasks(
         kettenId: g.first.kettenId,
         spurId: g.first.spurId,
         folgeschritt: g.first.folgeschritt,
+        abschnitt1: g.first.abschnitt1,
       ),
     );
   }
@@ -1483,4 +1496,50 @@ WeekBoard wochenboardAusArchiv(
     cells: cells,
     kettenNachbarn: nachbarn,
   );
+}
+
+/// Die Wurzeln der Ketten der Artikel [artikelIds], die einen
+/// Folgeschritt haben — Produktionen, die in zwei Schritte geteilt sind.
+Future<Set<String>> kettenMitFolgeschritt(
+  AppDatabase db,
+  Set<String> artikelIds,
+) async {
+  if (artikelIds.isEmpty) return const {};
+  final folge = <ProductionTask>[];
+  for (final block in _idBloecke(artikelIds)) {
+    folge.addAll(
+      await (db.select(db.productionTasks)
+            ..where((t) => t.deletedAt.isNull())
+            ..where((t) => t.folgeschritt.equals(true))
+            ..where((t) => t.productId.isIn(block)))
+          .get(),
+    );
+  }
+  if (folge.isEmpty) return const {};
+  final wurzelVon = await ErledigtService.wurzeln(db, folge);
+  return {
+    for (final t in folge)
+      if (wurzelVon[t.id] case final w? when w.id != t.id) w.id,
+  };
+}
+
+/// Die übrigen Aufträge des Folgeschritts, zu dem [task] gehört — ohne
+/// seine eigenen. Leer, wenn [task] kein Folgeschritt ist.
+Future<List<ProductionTask>> weitereFolgeschritte(
+  AppDatabase db,
+  BoardTask task,
+) async {
+  if (!task.folgeschritt) return const [];
+  final folge = await (db.select(db.productionTasks)
+        ..where((t) => t.deletedAt.isNull())
+        ..where((t) => t.folgeschritt.equals(true))
+        ..where((t) => t.productId.equals(task.productId))
+        ..where((t) => t.id.isNotIn(task.mitgliederIds)))
+      .get();
+  if (folge.isEmpty) return const [];
+  final wurzelVon = await ErledigtService.wurzeln(db, folge);
+  return [
+    for (final t in folge)
+      if (wurzelVon[t.id]?.id == task.kettenId) t,
+  ];
 }

@@ -781,8 +781,11 @@ Produktion in zwei Abschnitte:
   Abschnitt 1" (statt „Ende VPK"). Danach ist die Produktion
   **teilabgeschlossen**; ihre Karten im Board werden grün.
 - **Folgeschritt:** alles danach. Er ist eine **eigene Karte** im Board
-  (markiert mit „Folgeschritt"), frei verschiebbar — etwa auf den
-  Folgetag —, auch wenn er in derselben Abteilung läuft. Erfasst werden
+  (markiert mit „2/2 · Folgeschritt", die Karten der Linie mit „1/2 ·
+  Abschnitt 1"), frei verschiebbar — etwa auf den Folgetag —, auch wenn
+  er in derselben Abteilung läuft. Hat er mehrere Karten (etwa Kochen und
+  Verpacken), rücken beim Verschieben einer Karte auf einen anderen Tag
+  die übrigen um dieselbe Zahl Tage mit. Erfasst werden
   sein Tag, Start Auflegen, Ende Auflegen, Ende VPK und die Fertigware —
   in dieselbe Zeile wie Abschnitt 1, im selben Formular. Erst dann werden
   seine Karten grün.
@@ -799,7 +802,8 @@ werden.
 
 Auf dem Handy heißt das dritte Zeitfeld bei diesen Artikeln „Ende
 Abschnitt 1", und die Fertigware fehlt im Formular — sie gehört zum
-Folgeschritt. Der Folgeschritt kommt als **eigene Karte** am Tag, an dem
+Folgeschritt. „Maschineneinstellungen" zeigt in jedem Formular nur die
+Schritte seines Abschnitts (mit „Alle" die ganze Kette). Der Folgeschritt kommt als **eigene Karte** am Tag, an dem
 er im Board steht (Marke „Folgeschritt"): „Start" hält den Start
 Auflegen fest, „Fertig" öffnet sein Formular mit Start Auflegen, Ende
 Auflegen, Ende VPK und Fertigware. Abschnitt 1 und Folgeschritt dürfen im

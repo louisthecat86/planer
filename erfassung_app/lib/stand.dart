@@ -712,6 +712,13 @@ class Erfassungsstand {
         abteilungFarbe: m?.abteilungFarbe,
         anlage: m?.name ?? n.maschine,
         felder: m?.felder ?? const [],
+        // Hinter einem Schritt des Folgeschritts gehört sie dazu.
+        folgeschritt: switch (n.nachSchrittId) {
+          final nach? => artikel.schrittMit(nach)?.folgeschritt ??
+              neu[nach]?.folgeschritt ??
+              false,
+          null => false,
+        },
       );
       final nach = n.nachSchrittId;
       final i = nach == null ? -1 : ids.indexOf(nach);
@@ -739,6 +746,7 @@ class Erfassungsstand {
               anlage: s.anlage,
               prozessschritt: s.prozessschritt,
               felder: s.felder,
+              folgeschritt: s.folgeschritt,
             ),
             neu: neu.containsKey(id),
             entfernt: weg,
