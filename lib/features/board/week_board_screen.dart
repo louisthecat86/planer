@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -330,24 +332,24 @@ class _WeekBoardScreenState extends ConsumerState<WeekBoardScreen> {
   // Zeitumstellung hat ein Tag 23 oder 25 Stunden. `add(Duration(days: 7))`
   // landete dann auf 23:00 des Sonntags — und „nächste Woche" zeigte
   // dieselbe Woche noch einmal.
+  //
+  // Samstag und Sonntag gibt es im Board nicht: Die Tagesansicht springt
+  // vom Freitag auf den Montag.
   void _zurueck() {
-    final d = ref.read(selectedDateProvider);
-    final delta = _modus == _Modus.woche ? 7 : 1;
+    final d = werktagAbOder(ref.read(selectedDateProvider));
     ref.read(selectedDateProvider.notifier).state =
-        DateTime(d.year, d.month, d.day - delta);
+        _modus == _Modus.woche ? tagPlus(d, -7) : werktagPlus(d, -1);
   }
 
   void _vor() {
-    final d = ref.read(selectedDateProvider);
-    final delta = _modus == _Modus.woche ? 7 : 1;
+    final d = werktagAbOder(ref.read(selectedDateProvider));
     ref.read(selectedDateProvider.notifier).state =
-        DateTime(d.year, d.month, d.day + delta);
+        _modus == _Modus.woche ? tagPlus(d, 7) : werktagPlus(d, 1);
   }
 
   void _heute() {
-    final now = DateTime.now();
     ref.read(selectedDateProvider.notifier).state =
-        DateTime(now.year, now.month, now.day);
+        werktagAbOder(DateTime.now());
   }
 
   // ---- Aktionen ----
@@ -428,6 +430,31 @@ class _WeekBoardScreenState extends ConsumerState<WeekBoardScreen> {
     ref.invalidate(dailyTasksProvider);
   }
 
+  /// Legt die Aufträge [tasks] vom Samstag oder Sonntag auf den Montag
+  /// danach — das Board zeigt das Wochenende nicht.
+  Future<void> _aufMontag(List<BoardTask> tasks) async {
+    final db = ref.read(databaseProvider);
+    final jetzt = DateTime.now();
+    await db.transaction(() async {
+      for (final t in tasks) {
+        await (db.update(db.productionTasks)
+              ..where((x) => x.id.isIn(t.mitgliederIds)))
+            .write(
+          ProductionTasksCompanion(
+            datum: Value(werktagAbOder(t.datum)),
+            updatedAt: Value(jetzt),
+          ),
+        );
+      }
+    });
+    ref
+        .read(autoBackupTriggerProvider)
+        .fireDebounced(reason: 'Aufträge vom Wochenende auf Montag');
+    ref.invalidate(weekBoardProvider);
+    ref.invalidate(dayBoardProvider);
+    ref.invalidate(dailyTasksProvider);
+  }
+
   Future<void> _bearbeite(BoardTask bt) async {
     final db = ref.read(databaseProvider);
     final task = await (db.select(db.productionTasks)
@@ -455,7 +482,7 @@ class _WeekBoardScreenState extends ConsumerState<WeekBoardScreen> {
   }
 
   Future<void> _planen(WeekBoard board) async {
-    final sel = ref.read(selectedDateProvider);
+    final sel = werktagAbOder(ref.read(selectedDateProvider));
     final selTag = DateTime(sel.year, sel.month, sel.day);
     final initial = board.tage.contains(selTag) ? selTag : board.tage.first;
 
@@ -586,7 +613,8 @@ class _WeekBoardScreenState extends ConsumerState<WeekBoardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final sel = ref.watch(selectedDateProvider);
+    // Nie ein Samstag oder Sonntag — dort wird nicht produziert.
+    final sel = werktagAbOder(ref.watch(selectedDateProvider));
     final montag = mondayOfWeek(sel);
     final weekAsync = ref.watch(weekBoardProvider(montag));
     final dayAsync = ref.watch(dayBoardProvider(sel));
@@ -716,6 +744,14 @@ class _WeekBoardScreenState extends ConsumerState<WeekBoardScreen> {
                 ),
               ),
             ),
+          if (istWoche &&
+              (weekAsync.valueOrNull?.amWochenende ?? const <BoardTask>[])
+                  .isNotEmpty)
+            _WochenendeHinweis(
+              anzahl: weekAsync.valueOrNull!.amWochenende.length,
+              onVerschieben: () =>
+                  _aufMontag(weekAsync.valueOrNull!.amWochenende),
+            ),
           Expanded(
             child: istWoche
                 ? weekAsync.when(
@@ -726,11 +762,31 @@ class _WeekBoardScreenState extends ConsumerState<WeekBoardScreen> {
                     error: (e, _) => Center(
                       child: Text('Fehler: ${fehlerText(e)}'),
                     ),
-                    data: (board) => _BoardGrid(
-                      board: board,
-                      onTapTask: _bearbeite,
-                      onMoveTask: (task, tag, spur) =>
-                          _verschiebe(task, tag, zielSpur: spur),
+                    // Links und rechts je ein schmaler Streifen: Eine Karte
+                    // darübergehalten blättert in die Vor- oder Folgewoche —
+                    // dort wird sie auf ihren Tag gelegt.
+                    data: (board) => Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _WochenWechsel(
+                          wochen: -1,
+                          kw: isoKalenderwoche(tagPlus(board.wochenStart, -7)),
+                          onBlaettern: _zurueck,
+                        ),
+                        Expanded(
+                          child: _BoardGrid(
+                            board: board,
+                            onTapTask: _bearbeite,
+                            onMoveTask: (task, tag, spur) =>
+                                _verschiebe(task, tag, zielSpur: spur),
+                          ),
+                        ),
+                        _WochenWechsel(
+                          wochen: 1,
+                          kw: isoKalenderwoche(tagPlus(board.wochenStart, 7)),
+                          onBlaettern: _vor,
+                        ),
+                      ],
                     ),
                   )
                 : dayAsync.when(
@@ -758,6 +814,159 @@ class _WeekBoardScreenState extends ConsumerState<WeekBoardScreen> {
 // ---------------------------------------------------------------------------
 // Wochen-Grid
 // ---------------------------------------------------------------------------
+
+/// Hinweis über dem Wochenboard: Aufträge liegen auf Samstag oder Sonntag
+/// — Tage, die das Board nicht zeigt. Ein Klick legt sie auf den Montag.
+class _WochenendeHinweis extends StatelessWidget {
+  const _WochenendeHinweis({
+    required this.anzahl,
+    required this.onVerschieben,
+  });
+
+  final int anzahl;
+  final VoidCallback onVerschieben;
+
+  @override
+  Widget build(BuildContext context) {
+    final f = AppFarben.von(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+      child: Container(
+        key: const ValueKey('board-wochenende'),
+        padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+        decoration: BoxDecoration(
+          color: f.warnungFlaeche,
+          borderRadius: AppMasse.ecken,
+          border: Border.all(color: f.warnung),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, size: 18, color: f.warnung),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                anzahl == 1
+                    ? 'Ein Auftrag liegt auf Samstag oder Sonntag und ist im '
+                        'Board nicht zu sehen.'
+                    : '$anzahl Aufträge liegen auf Samstag oder Sonntag und '
+                        'sind im Board nicht zu sehen.',
+              ),
+            ),
+            FilledButton.tonal(
+              onPressed: onVerschieben,
+              child: const Text('Auf Montag legen'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Schmaler Streifen am Rand des Wochenboards: Eine gezogene Karte
+/// darübergehalten blättert in die Vor- ([wochen] = -1) oder Folgewoche
+/// (1) — und weiter, solange sie dort bleibt. Abgelegt wird sie dann wie
+/// immer auf ihrem Tag.
+class _WochenWechsel extends StatefulWidget {
+  const _WochenWechsel({
+    required this.wochen,
+    required this.kw,
+    required this.onBlaettern,
+  });
+
+  final int wochen;
+  final int kw;
+  final VoidCallback onBlaettern;
+
+  @override
+  State<_WochenWechsel> createState() => _WochenWechselState();
+}
+
+class _WochenWechselState extends State<_WochenWechsel> {
+  /// So lange über dem Streifen, bis umgeblättert wird.
+  static const _warten = Duration(milliseconds: 700);
+
+  Timer? _uhr;
+  bool _darueber = false;
+
+  void _beginnen() {
+    _uhr?.cancel();
+    setState(() => _darueber = true);
+    _uhr = Timer.periodic(_warten, (_) {
+      if (mounted) widget.onBlaettern();
+    });
+  }
+
+  void _aufhoeren() {
+    _uhr?.cancel();
+    _uhr = null;
+    if (mounted) setState(() => _darueber = false);
+  }
+
+  @override
+  void dispose() {
+    _uhr?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final f = AppFarben.von(context);
+    final grau = Theme.of(context).colorScheme.onSurfaceVariant;
+    final vor = widget.wochen > 0;
+    // Nimmt nichts an — die Karte landet erst auf einem Tag der Woche, in
+    // die geblättert wurde.
+    return DragTarget<BoardTask>(
+      key: ValueKey(vor ? 'board-folgewoche' : 'board-vorwoche'),
+      onWillAcceptWithDetails: (_) {
+        _beginnen();
+        return false;
+      },
+      onLeave: (_) => _aufhoeren(),
+      builder: (context, kandidaten, abgelehnt) {
+        final aktiv = _darueber;
+        return Tooltip(
+          message: 'Karte hierüber halten: blättert in die '
+              '${vor ? 'Folgewoche' : 'Vorwoche'} (KW ${widget.kw})',
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            width: aktiv ? 92 : 20,
+            margin: const EdgeInsets.symmetric(vertical: 6),
+            decoration: BoxDecoration(
+              color: aktiv ? f.infoFlaeche : Colors.transparent,
+              borderRadius: AppMasse.ecken,
+              border: aktiv ? Border.all(color: f.info, width: 2) : null,
+            ),
+            alignment: Alignment.center,
+            child: aktiv
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        vor ? Icons.arrow_forward : Icons.arrow_back,
+                        color: f.info,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'KW ${widget.kw}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: f.info,
+                        ),
+                      ),
+                    ],
+                  )
+                : Icon(
+                    vor ? Icons.chevron_right : Icons.chevron_left,
+                    size: 16,
+                    color: grau.withValues(alpha: 0.5),
+                  ),
+          ),
+        );
+      },
+    );
+  }
+}
 
 class _BoardGrid extends ConsumerWidget {
   const _BoardGrid({
@@ -3172,17 +3381,18 @@ class _ProduktPlanenSheetState extends ConsumerState<_ProduktPlanenSheet> {
   void _schiebeTag(GeplanterSchritt s, int deltaTage) {
     // Über die Tageszahl, nicht per Duration — sonst bleibt ein Schritt am
     // Wochenende der Zeitumstellung auf dem Sonntag hängen.
-    setState(
-      () => s.tag = DateTime(s.tag.year, s.tag.month, s.tag.day + deltaTage),
-    );
+    // Über Werktage: vom Freitag einen weiter ist der Montag.
+    setState(() => s.tag = werktagPlus(s.tag, deltaTage));
   }
 
   Future<void> _waehleTag(GeplanterSchritt s) async {
     final picked = await showDatePicker(
       context: context,
-      initialDate: s.tag,
+      initialDate: werktagAbOder(s.tag),
       firstDate: DateTime(2020),
       lastDate: DateTime(2035),
+      // Samstag und Sonntag lassen sich nicht wählen.
+      selectableDayPredicate: (d) => !istWochenende(d),
     );
     if (picked != null) {
       setState(() => s.tag = DateTime(picked.year, picked.month, picked.day));

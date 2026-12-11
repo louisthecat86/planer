@@ -999,7 +999,8 @@ void main() {
 
     test('kartenImZeitraum: gebündelt wie im Board, mit Erledigt-Stand',
         () async {
-      // Zwei Aufträge derselben Abteilung am selben Tag: eine Karte.
+      // Zwei Teile derselben Produktion in derselben Abteilung am selben
+      // Tag: eine Karte. (Zwei Produktionen wären zwei Karten.)
       await auftrag(
         'z1',
         productId: 'p1',
@@ -1013,6 +1014,7 @@ void main() {
         tag: montag,
         abteilung: 'zerlegung',
         minuten: 30,
+        vorgaenger: 'z1',
       );
       // Die Bratstraße am Dienstag hängt an der Zerlegung vom Montag.
       await auftrag(

@@ -20,3 +20,32 @@ DateTime tagOhneZeit(DateTime d) => DateTime(d.year, d.month, d.day);
 /// Der Kalendertag [tage] Tage nach [d] (negativ: davor), 00:00 Uhr.
 DateTime tagPlus(DateTime d, int tage) =>
     DateTime(d.year, d.month, d.day + tage);
+
+/// Ob [d] auf Samstag oder Sonntag fällt — dort wird nicht produziert.
+bool istWochenende(DateTime d) =>
+    d.weekday == DateTime.saturday || d.weekday == DateTime.sunday;
+
+/// [d] selbst, wenn es ein Werktag (Montag bis Freitag) ist — sonst der
+/// Montag danach. 00:00 Uhr.
+DateTime werktagAbOder(DateTime d) {
+  var tag = tagOhneZeit(d);
+  while (istWochenende(tag)) {
+    tag = tagPlus(tag, 1);
+  }
+  return tag;
+}
+
+/// Der Werktag [werktage] Werktage nach [d] (negativ: davor) — Samstag
+/// und Sonntag zählen nicht. Ein Freitag plus 1 ist der Montag danach.
+/// Fällt [d] selbst aufs Wochenende, zählt es ab dem Montag danach.
+DateTime werktagPlus(DateTime d, int werktage) {
+  var tag = werktagAbOder(d);
+  final schritt = werktage < 0 ? -1 : 1;
+  for (var i = 0; i < werktage.abs(); i++) {
+    tag = tagPlus(tag, schritt);
+    while (istWochenende(tag)) {
+      tag = tagPlus(tag, schritt);
+    }
+  }
+  return tag;
+}

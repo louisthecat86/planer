@@ -266,7 +266,7 @@ class _TaskDetailSheetState extends ConsumerState<_TaskDetailSheet> {
             final dauer = dauerJeTag(auswahl);
             final tagesliste = List.generate(
               auswahl,
-              (i) => fmtTag(tagPlus(task.datum, i)),
+              (i) => fmtTag(werktagPlus(task.datum, i)),
             ).join(' · ');
             return AlertDialog(
               title: const Text('Auf mehrere Tage verteilen'),
@@ -369,10 +369,10 @@ class _TaskDetailSheetState extends ConsumerState<_TaskDetailSheet> {
                   id: Value(uuid.v4()),
                   productId: Value(task.productId),
                   mengeKg: Value(teilMenge),
-                  // Über die Tageszahl: Über das Wochenende der
-                  // Zeitumstellung landete ein Teil sonst einen Tag zu
-                  // früh (Sonntag 23:00 statt Montag).
-                  datum: Value(tagPlus(task.datum, i)),
+                  // Über Werktage: Vom Freitag aus landet der nächste Teil
+                  // auf dem Montag — Samstag und Sonntag zeigt das Board
+                  // nicht, ein Teil dort wäre nirgends zu sehen.
+                  datum: Value(werktagPlus(task.datum, i)),
                   abteilung: Value(task.abteilung),
                   // Ohne die Anlage landen die Folgetage in der Sammelspur
                   // der Abteilung statt auf der Maschine — die Auslastung

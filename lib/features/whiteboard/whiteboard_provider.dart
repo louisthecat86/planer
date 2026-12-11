@@ -18,8 +18,8 @@ import '../../core/utils/zeit.dart';
 
 /// Das aktuell angezeigte Datum (Tagesansicht).
 final selectedDateProvider = StateProvider<DateTime>((ref) {
-  final now = DateTime.now();
-  return DateTime(now.year, now.month, now.day);
+  // Am Wochenende der Montag danach — dort wird nicht produziert.
+  return werktagAbOder(DateTime.now());
 });
 
 /// Montag der Woche des gewählten Datums (abgeleitet).

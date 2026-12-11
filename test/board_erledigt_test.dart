@@ -11,8 +11,9 @@ import 'package:produktion_planer/features/board/board_providers.dart';
 import 'helpers/test_db.dart';
 
 /// Tests für „erledigt" an den Karten des Wochenboards — so, wie das Board
-/// sie lädt: Mehrere Aufträge desselben Artikels in derselben Abteilung am
-/// selben Tag sind EINE Karte. Alle Daten sind erfunden.
+/// sie lädt: Die Teile EINER Produktion in derselben Abteilung am selben
+/// Tag sind eine Karte; zwei Produktionen desselben Artikels zwei. Alle
+/// Daten sind erfunden.
 void main() {
   late AppDatabase db;
   late ProviderContainer container;
@@ -64,22 +65,26 @@ void main() {
             ),
           );
 
-  /// Die eine Karte der Zerlegung am Montag, frisch geladen.
-  Future<BoardTask> karte() async {
+  /// Alle Karten der Woche, frisch geladen.
+  Future<List<BoardTask>> karten() async {
     container.invalidate(weekBoardProvider(montag));
     final abo = container.listen(weekBoardProvider(montag), (_, __) {});
     try {
       final board = await container.read(weekBoardProvider(montag).future);
-      return board.cells.values.expand((c) => c.tasks).single;
+      return board.cells.values.expand((c) => c.tasks).toList();
     } finally {
       abo.close();
     }
   }
 
+  /// Die eine Karte der Zerlegung am Montag.
+  Future<BoardTask> karte() async => (await karten()).single;
+
   test('eine gebündelte Karte ist erst erledigt, wenn alle Aufträge es sind',
       () async {
     await auftrag('a', tag: montag, status: 'fertig');
-    await auftrag('b', tag: montag);
+    // Ein Teil derselben Produktion — etwa aufgeteilt.
+    await auftrag('b', tag: montag, vorgaenger: 'a');
 
     final halb = await karte();
     expect(halb.mitgliederIds.toSet(), {'a', 'b'});
@@ -90,20 +95,34 @@ void main() {
     expect((await karte()).erledigt, Erledigt.abgehakt);
   });
 
-  test('erfasst ist die Karte nur, wenn es alle ihre Aufträge sind',
+  test('zwei Produktionen desselben Artikels am selben Tag: zwei Karten',
       () async {
-    // „a" beginnt am Montag. „b" gehört zu einer Kette, die schon am
-    // Freitag davor in der Wurstküche begann — außerhalb der Woche.
     await auftrag('a', tag: montag);
+    await auftrag('b', tag: montag, status: 'fertig');
+
+    final alle = await karten();
+    expect(
+      {for (final k in alle) k.mitgliederIds.single: k.erledigt},
+      {'a': null, 'b': Erledigt.abgehakt},
+    );
+
+    await erfasse(montag);
+    expect(
+      (await karten()).every((k) => k.erledigt == Erledigt.erfasst),
+      isTrue,
+    );
+  });
+
+  test('ein Auftrag einer Kette aus der Vorwoche bleibt erledigt, wie er ist',
+      () async {
+    // „b" gehört zu einer Kette, die schon am Freitag davor in der
+    // Wurstküche begann — außerhalb der Woche. Erfasst ist sie mit dem Tag
+    // ihrer Wurzel.
     await auftrag('w', tag: freitag, abteilung: 'wurstkueche');
     await auftrag('b', tag: montag, vorgaenger: 'w', status: 'fertig');
     await erfasse(montag);
 
-    expect(
-      (await karte()).erledigt,
-      Erledigt.abgehakt,
-      reason: '„a" ist erfasst, „b" nur abgehakt',
-    );
+    expect((await karte()).erledigt, Erledigt.abgehakt);
 
     await erfasse(freitag);
 

@@ -278,7 +278,13 @@ class WeekBoard {
     required this.spuren,
     required this.cells,
     this.kettenNachbarn = const {},
+    this.amWochenende = const [],
   });
+
+  /// Aufträge, die auf Samstag oder Sonntag dieser Woche liegen — das
+  /// Board zeigt diese Tage nicht. Etwa aus der Zeit, als ein Aufteilen
+  /// vom Freitag aus noch auf den Samstag fiel.
+  final List<BoardTask> amWochenende;
 
   /// Montag der Woche, 00:00 Uhr.
   final DateTime wochenStart;
@@ -552,6 +558,10 @@ Future<WeekBoard> ladeWochenboard(
     spuren: spuren,
     cells: cells,
     kettenNachbarn: kettenNachbarn,
+    amWochenende: [
+      for (final t in alleTasks)
+        if (istWochenende(t.datum)) t,
+    ],
   );
 }
 
@@ -716,14 +726,15 @@ Future<List<BoardTask>> _ladeBoardTasks(
     );
   }
 
-  // Tasks mit gleichem Produkt + Abteilung + Tag zu EINEM Feld bündeln
-  // (Dauer summiert, Menge repräsentativ). So erscheint eine Abteilung je
-  // Artikel/Tag nur einmal — egal ob aus alter oder neuer Planung.
+  // Die Teile EINER Produktion in derselben Abteilung am selben Tag zu
+  // einem Feld bündeln (Dauer summiert, Menge repräsentativ) — etwa aus
+  // einer alten Planung mit einem Auftrag je Schritt. Zwei Produktionen
+  // desselben Artikels am selben Tag bleiben zwei Karten: Sonst stand nur
+  // eine da, und wer sie löschte, sah plötzlich die zweite. Ebenso bleibt
+  // der Folgeschritt eine eigene Karte, auch in derselben Abteilung.
   final gruppen = <String, List<BoardTask>>{};
   for (final bt in perRow) {
-    // Der Folgeschritt bleibt eine eigene Karte, auch in derselben
-    // Abteilung am selben Tag.
-    final key = '${bt.productId}|${bt.abteilung.dbValue}'
+    final key = '${bt.productId}|${bt.kettenId}|${bt.abteilung.dbValue}'
         '|${bt.datum.toIso8601String()}|${bt.folgeschritt}';
     (gruppen[key] ??= []).add(bt);
   }
