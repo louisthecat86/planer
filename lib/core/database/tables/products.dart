@@ -229,7 +229,10 @@ class Products extends Table {
   /// 'gezaehlt' | 'gewogen' | 'egalisiert'.
   TextColumn get abgabeart => text().nullable()();
 
-  // ── Erfassung ──────────────────────────────────────────────────────────
+  // ── Erfassung (nicht mehr verwendet) ──────────────────────────────────
+  // Seit Schema 45 ergibt sich beides aus dem Zwischenabschluss in der
+  // Prozesskette (`product_steps.zwischenabschluss_danach`). Die Spalten
+  // bleiben, damit alte Datenbanken und Sicherungen lesbar bleiben.
 
   /// Wo die Linie nach dem Auflegen endet — was die Erfassung als drittes
   /// Zeitfeld zeigt: `vpk` (oder null) „Ende VPK", `abkuehlen`

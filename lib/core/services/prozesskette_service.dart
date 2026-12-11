@@ -262,6 +262,38 @@ class ProzesskettenService {
     return letzter < 0 ? kette.length : letzter + 1;
   }
 
+  /// Setzt den Zwischenabschluss hinter den Schritt [nachStepId] — oder
+  /// nimmt ihn mit null ganz heraus. Je Artikel gibt es höchstens einen:
+  /// Ein anderer Schritt verliert ihn dabei.
+  static Future<void> setzeZwischenabschluss(
+    AppDatabase db,
+    String productId,
+    String? nachStepId,
+  ) async {
+    final jetzt = DateTime.now();
+    await db.transaction(() async {
+      await (db.update(db.productSteps)
+            ..where((s) => s.productId.equals(productId))
+            ..where((s) => s.zwischenabschlussDanach.equals(true)))
+          .write(
+        ProductStepsCompanion(
+          zwischenabschlussDanach: const Value(null),
+          updatedAt: Value(jetzt),
+        ),
+      );
+      if (nachStepId == null) return;
+      await (db.update(db.productSteps)
+            ..where((s) => s.id.equals(nachStepId))
+            ..where((s) => s.productId.equals(productId)))
+          .write(
+        ProductStepsCompanion(
+          zwischenabschlussDanach: const Value(true),
+          updatedAt: Value(jetzt),
+        ),
+      );
+    });
+  }
+
   /// Nimmt [stepId] aus dem Prozess (Soft-Delete) und nummeriert die
   /// übrigen Schritte lückenlos neu. Trug er die Leistungsdaten seiner
   /// Abteilung, gehen sie an den nächsten Schritt der Abteilung über.

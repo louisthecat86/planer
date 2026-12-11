@@ -593,8 +593,9 @@ class _HandyErfassungScreenState extends ConsumerState<HandyErfassungScreen> {
   }
 
   static String _produktionText(ErfassteProduktion e) => [
-        if (e.nurFertigware)
-          'Fertigware nachgetragen (Rohware ${Format.kg(e.rohKg)})'
+        if (e.folgeschritt || e.nurFertigware)
+          'Folgeschritt'
+              '${e.folgeTag == null ? '' : ' am ${Format.datum(e.folgeTag!)}'}'
         else if (e.nurZeiten)
           'Kurz-Erfassung (nur Zeiten)'
         else
@@ -603,7 +604,10 @@ class _HandyErfassungScreenState extends ConsumerState<HandyErfassungScreen> {
         if (e.fertigKg != null) 'Fertigware ${Format.kg(e.fertigKg!)}',
         if (e.start != null || e.ende != null)
           '${e.start ?? '?'}–${e.ende ?? '?'} Uhr',
-        if (e.endeVpk != null) 'Linie bis ${e.endeVpk} Uhr',
+        if (e.endeVpk != null)
+          e.folgeschritt || e.nurFertigware
+              ? 'Ende VPK ${e.endeVpk} Uhr'
+              : 'Linie bis ${e.endeVpk} Uhr',
         if (e.notiz != null) e.notiz!,
       ].join(' · ');
 }

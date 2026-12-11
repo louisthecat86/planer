@@ -46,6 +46,45 @@ class ProduktionsKennzahlen {
 ///   kg/h gegart  = Fertig / (Produktionszeit in Stunden)
 /// Die Fleischeinwaage — wie viel von der Rohware Fleisch war — wird nur
 /// festgehalten; in keine Kennzahl geht sie ein.
+/// Der Folgeschritt einer Produktion mit Zwischenabschluss: wann er lief
+/// und seine Zeiten. Leere Zeiten zählen als nicht erfasst.
+class FolgeErfassung {
+  const FolgeErfassung({
+    this.datum,
+    this.startzeit,
+    this.endzeit,
+    this.endeVpk,
+  });
+
+  /// Tag des Folgeschritts.
+  final DateTime? datum;
+
+  /// Start Auflegen als "HH:MM".
+  final String? startzeit;
+
+  /// Ende Auflegen als "HH:MM".
+  final String? endzeit;
+
+  /// Ende VPK als "HH:MM".
+  final String? endeVpk;
+
+  static String? _leer(String? s) {
+    final t = s?.trim();
+    return (t == null || t.isEmpty) ? null : t;
+  }
+
+  /// Die Felder für `production_history`.
+  ProductionHistoryCompanion get felder {
+    final d = datum;
+    return ProductionHistoryCompanion(
+      folgeDatum: Value(d == null ? null : DateTime(d.year, d.month, d.day)),
+      folgeStartzeit: Value(_leer(startzeit)),
+      folgeEndzeit: Value(_leer(endzeit)),
+      folgeEndeVpk: Value(_leer(endeVpk)),
+    );
+  }
+}
+
 class ProduktionErfassenService {
   const ProduktionErfassenService._();
 
@@ -125,7 +164,11 @@ class ProduktionErfassenService {
     String? endeVpk,
     String? notizen,
     String? vorhandeneId,
+    FolgeErfassung? folge,
   }) async {
+    // Ohne [folge] bleibt der Folgeschritt einer bestehenden Zeile, wie
+    // er ist.
+    final f = folge?.felder;
     String? leerZuNull(String? s) {
       final t = s?.trim();
       return (t == null || t.isEmpty) ? null : t;
@@ -162,6 +205,10 @@ class ProduktionErfassenService {
           kgProStundeRoh: Value(k.kgProStundeRoh),
           kgProStundeGegart: Value(k.kgProStundeGegart),
           notizen: Value(leerZuNull(notizen)),
+          folgeDatum: f?.folgeDatum ?? const Value.absent(),
+          folgeStartzeit: f?.folgeStartzeit ?? const Value.absent(),
+          folgeEndzeit: f?.folgeEndzeit ?? const Value.absent(),
+          folgeEndeVpk: f?.folgeEndeVpk ?? const Value.absent(),
           updatedAt: Value(DateTime.now()),
         ),
       );
@@ -185,6 +232,10 @@ class ProduktionErfassenService {
             kgProStundeGegart: Value(k.kgProStundeGegart),
             notizen: Value(leerZuNull(notizen)),
             quelle: const Value('app'),
+            folgeDatum: f?.folgeDatum ?? const Value.absent(),
+            folgeStartzeit: f?.folgeStartzeit ?? const Value.absent(),
+            folgeEndzeit: f?.folgeEndzeit ?? const Value.absent(),
+            folgeEndeVpk: f?.folgeEndeVpk ?? const Value.absent(),
           ),
         );
   }
@@ -225,6 +276,57 @@ class ProduktionErfassenService {
         );
   }
 
+  /// Trägt den Folgeschritt zu der schon erfassten Produktion [historieId]
+  /// ein — seine Zeiten ([folge], null: wie sie sind) und die Fertigware
+  /// ([kgFertigware], null: wie sie ist). Rohware und Zeiten der Linie
+  /// bleiben; Verlust und kg/h werden neu gerechnet. Geht auch bei einer
+  /// Kurz-Erfassung, die keine Rohware trägt. [notiz] (etwa „erfasst von
+  /// AB") kommt mit „Folgeschritt:" an die Notiz.
+  static Future<void> folgeschrittEintragen({
+    required AppDatabase db,
+    required String historieId,
+    double? kgFertigware,
+    FolgeErfassung? folge,
+    String? notiz,
+  }) async {
+    final h = await (db.select(db.productionHistory)
+          ..where((z) => z.id.equals(historieId)))
+        .getSingleOrNull();
+    if (h == null) {
+      throw StateError('Die Erfassung $historieId gibt es nicht mehr.');
+    }
+    final fertig = (kgFertigware != null && kgFertigware > 0)
+        ? kgFertigware
+        : h.kgFertigware;
+    final k = kennzahlen(
+      kgRohware: h.kgRohware,
+      kgFertigware: fertig,
+      startzeit: h.startzeit,
+      endzeit: h.endzeit,
+    );
+    final n = notiz?.trim();
+    final notizen = [
+      if (h.notizen case final alt? when alt.trim().isNotEmpty) alt.trim(),
+      if (n != null && n.isNotEmpty) 'Folgeschritt: $n',
+    ].join(' · ');
+    final f = folge?.felder;
+    await (db.update(db.productionHistory)
+          ..where((z) => z.id.equals(historieId)))
+        .write(
+      ProductionHistoryCompanion(
+        kgFertigware: Value(fertig),
+        verlustAnteil: Value(k.verlustAnteil),
+        kgProStundeGegart: Value(k.kgProStundeGegart),
+        notizen: Value(notizen.isEmpty ? null : notizen),
+        folgeDatum: f?.folgeDatum ?? const Value.absent(),
+        folgeStartzeit: f?.folgeStartzeit ?? const Value.absent(),
+        folgeEndzeit: f?.folgeEndzeit ?? const Value.absent(),
+        folgeEndeVpk: f?.folgeEndeVpk ?? const Value.absent(),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
   /// Trägt die Fertigware zu der schon erfassten Produktion [historieId]
   /// nach — für Artikel, deren Fertigware erst später feststeht. Alles
   /// andere bleibt; Verlust und Kennzahlen werden neu gerechnet. [notiz]
@@ -234,6 +336,7 @@ class ProduktionErfassenService {
     required String historieId,
     required double kgFertigware,
     String? notiz,
+    FolgeErfassung? folge,
   }) async {
     final h = await (db.select(db.productionHistory)
           ..where((z) => z.id.equals(historieId)))
@@ -258,6 +361,7 @@ class ProduktionErfassenService {
         if (n != null && n.isNotEmpty) 'Fertigware: $n',
       ].join(' · '),
       vorhandeneId: h.id,
+      folge: folge,
     );
   }
 }

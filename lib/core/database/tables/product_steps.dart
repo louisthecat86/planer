@@ -108,6 +108,13 @@ class ProductSteps extends Table {
 
   TextColumn get notizen => text().nullable()();
 
+  /// Nach diesem Schritt liegt der **Zwischenabschluss**: Hier endet der
+  /// erste Abschnitt der Produktion (die Linie), alles danach ist der
+  /// Folgeschritt — eigene Karte im Board, eigene Erfassung, oft am
+  /// Folgetag. Höchstens ein Schritt je Artikel trägt ihn; am letzten
+  /// Schritt zählt er nicht. null: nein.
+  BoolColumn get zwischenabschlussDanach => boolean().nullable()();
+
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get deletedAt => dateTime().nullable()();

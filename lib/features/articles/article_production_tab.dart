@@ -31,9 +31,11 @@ class _ProductionTab extends ConsumerWidget {
           );
         }
 
-        // Wie der Artikel die Linie enden lässt — für die Spalte.
+        // Wie der Artikel die Linie enden lässt — für die Spalte. Mit
+        // Zwischenabschluss gibt es dazu den Folgeschritt.
         final linienEnde = LinienEnde.von(
-          ref.watch(productProvider(productId)).valueOrNull,
+          ref.watch(productStepsProvider(productId)).valueOrNull ??
+              const <ProductStep>[],
         );
 
         Future<void> bearbeiten(ProductionHistoryData r) async {
@@ -324,6 +326,19 @@ class _HistorieZeile extends StatelessWidget {
     ].join(' · ');
     final notiz = e.notizen?.trim() ?? '';
     final ausApp = e.quelle == 'app';
+    // Mit Zwischenabschluss: der Folgeschritt — oder dass er noch fehlt.
+    final mitFolge = linienEnde == LinienEnde.abschnitt1;
+    final teilabgeschlossen = mitFolge &&
+        e.quelle != kQuelleNurZeiten &&
+        !folgeschrittErfasst(e);
+    final folgeText = !mitFolge
+        ? ''
+        : [
+            if (e.folgeDatum case final d?) 'Folgeschritt ${fmtDatum(d)}',
+            if (e.folgeStartzeit case final a?)
+              e.folgeEndzeit == null ? a : '$a – ${e.folgeEndzeit}',
+            if (e.folgeEndeVpk case final v?) 'VPK $v',
+          ].join(' · ');
 
     final stil = theme.textTheme.bodyMedium;
     final zahlen = stil?.copyWith(fontFeatures: _histZiffern);
@@ -350,6 +365,19 @@ class _HistorieZeile extends StatelessWidget {
       children: [
         if (ausApp)
           const StatusMarke('in App erfasst', art: StatusArt.ok),
+        if (teilabgeschlossen)
+          const StatusMarke(
+            'teilabgeschlossen',
+            art: StatusArt.info,
+            icon: Icons.subdirectory_arrow_right,
+            hinweis: 'Der Folgeschritt fehlt noch — erst mit der Fertigware '
+                'zählt die Ausbeute.',
+          ),
+        if (folgeText.isNotEmpty)
+          Text(
+            folgeText,
+            style: theme.textTheme.bodySmall?.copyWith(color: grau),
+          ),
         if (notiz.isNotEmpty)
           Text(
             notiz,

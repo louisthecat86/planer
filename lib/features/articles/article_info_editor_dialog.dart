@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/artikel_merkmale.dart';
-import '../../core/constants/linien_ende.dart';
 import '../../core/database/database.dart';
 import '../../core/providers/database_provider.dart';
 import '../../core/services/auto_backup_trigger.dart';
@@ -55,10 +54,6 @@ class _ArticleInfoEditorDialogState
   String? _abgabeart;
   late final TextEditingController _packungenProKarton;
   late final TextEditingController _fuellmenge;
-
-  // Erfassung
-  late LinienEnde _linienEnde = LinienEnde.von(widget.product);
-  late bool _fertigwareFolgt = fertigwareFolgt(widget.product);
 
   bool _saving = false;
 
@@ -148,11 +143,6 @@ class _ArticleInfoEditorDialogState
             double.tryParse(_fuellmenge.text.trim().replaceAll(',', '.')),
           ),
           abgabeart: Value(_abgabeart),
-          // Standard (Ende VPK, Fertigware sofort) bleibt NULL.
-          linienEnde: Value(
-            _linienEnde == LinienEnde.vpk ? null : _linienEnde.dbWert,
-          ),
-          fertigwareFolgt: Value(_fertigwareFolgt ? true : null),
           // Sobald eine Produktgruppe gesetzt ist, gilt der Artikel als
           // eingepflegt — das „nicht eingepflegt"-Badge verschwindet. Ohne
           // Gruppe bleibt der Status unverändert (ein Stub bleibt Stub, ein
@@ -347,49 +337,6 @@ class _ArticleInfoEditorDialogState
                 kAbgabearten,
                 _abgabeart,
                 (v) => setState(() => _abgabeart = v),
-              ),
-              const SizedBox(height: 20),
-
-              // ── Erfassung ───────────────────────────────────────────
-              // Für Artikel, die nach der Linie weiterlaufen: gebraten,
-              // heruntergekühlt — und danach geschnitten, geschockt oder
-              // im Beutel gekocht.
-              _abschnitt('Erfassung'),
-              _unterzeile('Ende der Linie (drittes Zeitfeld)'),
-              SegmentedButton<LinienEnde>(
-                key: const ValueKey('linien-ende'),
-                segments: [
-                  for (final l in LinienEnde.values)
-                    ButtonSegment(value: l, label: Text(l.bezeichnung)),
-                ],
-                selected: {_linienEnde},
-                showSelectedIcon: false,
-                onSelectionChanged: (w) =>
-                    setState(() => _linienEnde = w.first),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  _linienEnde.erklaerung,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              SwitchListTile(
-                key: const ValueKey('fertigware-folgt'),
-                contentPadding: EdgeInsets.zero,
-                value: _fertigwareFolgt,
-                onChanged: (v) => setState(() => _fertigwareFolgt = v),
-                title: const Text('Fertigware steht erst später fest'),
-                subtitle: const Text(
-                  'Etwa nach dem Kochen im Beutel und Auszeichnen am '
-                  'Folgetag. Am Produktionstag reichen Rohware und Zeiten; '
-                  'die Fertigware wird nachgetragen — erst dann zählt die '
-                  'Ausbeute.',
-                ),
               ),
               const SizedBox(height: 20),
 

@@ -95,6 +95,11 @@ class ProductionTasks extends Table {
 
   TextColumn get notizen => text().nullable()();
 
+  /// Der Auftrag gehört zum Folgeschritt — er liegt in der Prozesskette
+  /// hinter dem Zwischenabschluss. Erledigt ist er erst, wenn der
+  /// Folgeschritt erfasst ist. null: nein.
+  BoolColumn get folgeschritt => boolean().nullable()();
+
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get deletedAt => dateTime().nullable()();

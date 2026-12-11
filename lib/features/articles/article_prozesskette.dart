@@ -133,6 +133,8 @@ class _Prozesskette extends StatelessWidget {
             leistenFarbe: k + 1 < stationen.length
                 ? (_abteilungAus(stationen[k].first.abteilung)?.farbe ?? grau)
                 : null,
+            // Zwischen zwei Stationen kann der Zwischenabschluss sitzen.
+            nachSchritt: k + 1 < stationen.length ? stationen[k].last : null,
           ),
         ],
       ],
@@ -191,10 +193,15 @@ class _Luecke extends StatelessWidget {
     required this.bau,
     required this.vorStation,
     this.leistenFarbe,
+    this.nachSchritt,
   });
 
   final Kettenbau bau;
   final int vorStation;
+
+  /// Der Schritt vor der Lücke, wenn sie zwischen zwei Stationen liegt —
+  /// dort lässt sich der Zwischenabschluss setzen.
+  final ProductStep? nachSchritt;
 
   /// Farbe der Leiste, die hier zur nächsten Station weiterläuft — null:
   /// keine Leiste (vor der ersten und hinter der letzten Station).
@@ -214,7 +221,8 @@ class _Luecke extends StatelessWidget {
         final aktiv = zug != null;
         // Groß genug, um sie beim Ziehen zu treffen; beim Darüberziehen
         // öffnet sie sich.
-        final hoehe = aktiv ? 46.0 : (farbe == null ? 14.0 : 22.0);
+        final nach = nachSchritt;
+        final hoehe = aktiv ? 46.0 : (farbe == null ? 14.0 : 30.0);
         return SizedBox(
           height: hoehe,
           child: Row(
@@ -262,12 +270,156 @@ class _Luecke extends StatelessWidget {
                           ),
                         ),
                       )
-                    : const SizedBox.shrink(),
+                    : nach == null
+                        ? const SizedBox.shrink()
+                        : Align(
+                            alignment: Alignment.centerLeft,
+                            child: _Zwischenabschluss(bau: bau, nach: nach),
+                          ),
               ),
             ],
           ),
         );
       },
+    );
+  }
+}
+
+/// Setzt den Zwischenabschluss hinter [nachStepId] — oder nimmt ihn mit
+/// null heraus — und lädt die Kette neu.
+Future<void> _zwischenabschlussSetzen(
+  BuildContext context,
+  Kettenbau bau,
+  String? nachStepId,
+) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await ProzesskettenService.setzeZwischenabschluss(
+      container.read(databaseProvider),
+      bau.productId,
+      nachStepId,
+    );
+  } catch (e) {
+    messenger.showSnackBar(
+      SnackBar(content: Text('Nicht gespeichert: ${fehlerText(e)}')),
+    );
+    return;
+  }
+  container.read(autoBackupTriggerProvider).fireDebounced(
+        reason: nachStepId == null
+            ? 'Zwischenabschluss entfernt'
+            : 'Zwischenabschluss gesetzt',
+      );
+  container.invalidate(productStepsProvider(bau.productId));
+}
+
+/// Der Zwischenabschluss hinter dem Schritt [nach]: gesetzt eine Marke
+/// mit Kreuz zum Entfernen, sonst ein unauffälliger Knopf zum Setzen —
+/// oder, mit [pfeilFarbe], der Pfeil zwischen zwei Anlagen einer Station,
+/// der ihn beim Antippen setzt.
+class _Zwischenabschluss extends StatelessWidget {
+  const _Zwischenabschluss({
+    required this.bau,
+    required this.nach,
+    this.pfeilFarbe,
+  });
+
+  final Kettenbau bau;
+  final ProductStep nach;
+  final Color? pfeilFarbe;
+
+  static const _erklaerung = 'Zwischenabschluss: Hier endet Abschnitt 1 — '
+      'erfasst werden Rohware, Fleischeinwaage, Start, Ende Auflegen und '
+      '„Ende Abschnitt 1". Alles danach ist der Folgeschritt: eigene Karte '
+      'im Board, frei verschiebbar, eigene Erfassung (Start, Ende Auflegen, '
+      'Ende VPK, Fertigware).';
+
+  @override
+  Widget build(BuildContext context) {
+    final f = AppFarben.von(context);
+    final theme = Theme.of(context);
+    final i = zwischenabschlussIndex(bau.steps);
+    final gesetzt = i != null && bau.steps[i].id == nach.id;
+
+    if (gesetzt) {
+      return Tooltip(
+        message: _erklaerung,
+        child: Container(
+          key: ValueKey('zwischenabschluss-${nach.id}'),
+          padding: const EdgeInsets.fromLTRB(8, 2, 2, 2),
+          decoration: BoxDecoration(
+            color: f.infoFlaeche,
+            borderRadius: AppMasse.ecken,
+            border: Border.all(color: f.info),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.flag_outlined, size: 15, color: f.info),
+              const SizedBox(width: 4),
+              Text(
+                'Zwischenabschluss',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: f.info,
+                ),
+              ),
+              const SizedBox(width: 2),
+              InkWell(
+                borderRadius: AppMasse.ecken,
+                onTap: () => _zwischenabschlussSetzen(context, bau, null),
+                child: Tooltip(
+                  message: 'Zwischenabschluss entfernen',
+                  child: Padding(
+                    padding: const EdgeInsets.all(3),
+                    child: Icon(Icons.close, size: 14, color: f.info),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final farbe = pfeilFarbe;
+    if (farbe != null) {
+      return Tooltip(
+        message: 'Antippen: hier den Zwischenabschluss setzen',
+        child: InkWell(
+          key: ValueKey('zwischenabschluss-setzen-${nach.id}'),
+          borderRadius: AppMasse.ecken,
+          onTap: () => _zwischenabschlussSetzen(context, bau, nach.id),
+          child: Padding(
+            padding: const EdgeInsets.all(2),
+            child: Icon(
+              Icons.arrow_forward_rounded,
+              size: 18,
+              color: farbe.withValues(alpha: 0.7),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Tooltip(
+      message: _erklaerung,
+      child: TextButton.icon(
+        key: ValueKey('zwischenabschluss-setzen-${nach.id}'),
+        onPressed: () => _zwischenabschlussSetzen(context, bau, nach.id),
+        style: TextButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          minimumSize: const Size(0, 26),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          foregroundColor: theme.colorScheme.onSurfaceVariant,
+          textStyle: const TextStyle(fontSize: 11.5),
+        ),
+        icon: const Icon(Icons.flag_outlined, size: 14),
+        label: const Text('Zwischenabschluss hier setzen'),
+      ),
     );
   }
 }
@@ -384,15 +536,20 @@ class _Station extends StatelessWidget {
                               maschine: maschinen[station[i].maschineId],
                               onUpdated: onUpdated,
                             ),
-                            Icon(
-                              i < station.length - 1
-                                  ? Icons.arrow_forward_rounded
-                                  : Icons.more_horiz_rounded,
-                              size: 18,
-                              color: farbe.withValues(
-                                alpha: i < station.length - 1 ? 0.7 : 0.35,
+                            // Zwischen zwei Anlagen: der Pfeil — antippen
+                            // setzt dort den Zwischenabschluss.
+                            if (i < station.length - 1)
+                              _Zwischenabschluss(
+                                bau: bau,
+                                nach: station[i],
+                                pfeilFarbe: farbe,
+                              )
+                            else
+                              Icon(
+                                Icons.more_horiz_rounded,
+                                size: 18,
+                                color: farbe.withValues(alpha: 0.35),
                               ),
-                            ),
                           ],
                           _PlusAnlage(
                             bau: bau,

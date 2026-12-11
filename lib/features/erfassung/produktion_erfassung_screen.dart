@@ -41,15 +41,15 @@ final erfassungWocheDatenProvider = FutureProvider<
   return geplanteProduktionenLaden(db, montag, tagPlus(montag, 5));
 });
 
-/// Erfassungen, denen die Fertigware noch fehlt — bei Artikeln, deren
-/// Fertigware erst später feststeht (fertigware_offen.dart).
+/// Teilabgeschlossene Produktionen: Der Folgeschritt nach dem
+/// Zwischenabschluss fehlt noch (fertigware_offen.dart).
 final offeneFertigwareProvider =
     FutureProvider.autoDispose<List<OffeneFertigware>>((ref) async {
   final db = ref.watch(databaseProvider);
   neuLadenBeiAenderung(
     ref,
     db,
-    tabellen: [db.productionHistory, db.products],
+    tabellen: [db.productionHistory, db.products, db.productSteps],
   );
   return offeneFertigwareLaden(db, heute: ref.watch(heuteProvider));
 });
@@ -437,8 +437,8 @@ class _ProduktionZeile extends StatelessWidget {
   }
 }
 
-/// Erfassungen, denen die Fertigware noch fehlt — oben über der Woche,
-/// egal welche Woche gewählt ist: Nachgetragen wird meist am Folgetag.
+/// Teilabgeschlossene Produktionen — oben über der Woche, egal welche
+/// Woche gewählt ist: Der Folgeschritt läuft oft erst am Folgetag.
 class _FertigwareNachtragen extends ConsumerWidget {
   const _FertigwareNachtragen({required this.offen});
 
@@ -467,11 +467,11 @@ class _FertigwareNachtragen extends ConsumerWidget {
 
     return Bereich(
       key: const ValueKey('fertigware-nachtragen'),
-      titel: 'Fertigware nachtragen',
-      icon: Icons.scale_outlined,
+      titel: 'Folgeschritt offen',
+      icon: Icons.subdirectory_arrow_right,
       untertitel: '${offen.length} '
-          '${offen.length == 1 ? 'Produktion' : 'Produktionen'} — '
-          'erst mit der Fertigware zählt die Ausbeute',
+          '${offen.length == 1 ? 'Produktion' : 'Produktionen'} '
+          'teilabgeschlossen — erst mit der Fertigware zählt die Ausbeute',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -511,7 +511,7 @@ class _FertigwareNachtragen extends ConsumerWidget {
                     key: ValueKey('nachtragen-${o.eintrag.id}'),
                     onPressed: () => nachtragen(o),
                     icon: const Icon(Icons.edit_note, size: 18),
-                    label: const Text('Nachtragen'),
+                    label: const Text('Folgeschritt erfassen'),
                     style: FilledButton.styleFrom(
                       visualDensity: VisualDensity.compact,
                     ),

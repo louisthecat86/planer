@@ -519,22 +519,26 @@ class _ErfassenSeiteState extends State<ErfassenSeite>
                         onChanged: () => setState(() => _fehler = null),
                       ),
                       const SizedBox(height: 10),
-                      // Steht die Fertigware erst später fest (z. B. nach dem
-                      // Auszeichnen am Folgetag), bleibt sie hier leer und
-                      // wird nachgetragen.
-                      _MengenFeld(
-                        controller: _fertig,
-                        label: plan?.fertigwareFolgt ?? false
-                            ? 'Fertigware (kg) — folgt später'
-                            : 'Fertigware (kg)',
-                        kennung: 'fertig',
-                        plan: plan?.fertigKg,
-                        autofocus: widget.fertigMelden &&
-                            !(plan?.fertigwareFolgt ?? false),
-                        hervorheben: widget.fertigMelden &&
-                            !(plan?.fertigwareFolgt ?? false),
-                        onChanged: () => setState(() => _fehler = null),
-                      ),
+                      // Mit Zwischenabschluss gehört die Fertigware zum
+                      // Folgeschritt — hier nur Rohware und Fleisch.
+                      if (plan?.fertigwareFolgt ?? false)
+                        Text(
+                          'Die Fertigware kommt mit dem Folgeschritt.',
+                          key: const ValueKey('fertig-folgt'),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: f.onSurfaceVariant,
+                          ),
+                        )
+                      else
+                        _MengenFeld(
+                          controller: _fertig,
+                          label: 'Fertigware (kg)',
+                          kennung: 'fertig',
+                          plan: plan?.fertigKg,
+                          autofocus: widget.fertigMelden,
+                          hervorheben: widget.fertigMelden,
+                          onChanged: () => setState(() => _fehler = null),
+                        ),
                     ],
                   ),
                 ),
@@ -587,7 +591,7 @@ class _ErfassenSeiteState extends State<ErfassenSeite>
                             child: Padding(
                               padding: const EdgeInsets.only(top: 6),
                               child: Text(
-                                '${plan?.linienEnde == 'abkuehlen' ? 'Wann das Letzte heruntergekühlt aus dem Froster kommt.' : 'Wann das Letzte verpackt ist.'} '
+                                '${plan?.linienEnde != null ? 'Wann das Letzte den ersten Abschnitt verlassen hat.' : 'Wann das Letzte verpackt ist.'} '
                                 'Die Leistung zählt von Start bis Ende '
                                 'Auflegen.',
                                 style: theme.textTheme.bodySmall?.copyWith(

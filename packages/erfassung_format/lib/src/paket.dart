@@ -97,7 +97,15 @@ class ErfassungsPaket {
   String get dateiname => 'Planer-Erfassung_${zeitstempelText(erstellt)}.json';
 
   JsonObjekt toJson() => {
-        ...dateiKopf(DateiArt.paket),
+        // Mit Folgeschritt eine neuere Fassung: Eine App auf älterem Stand
+        // läse ihn als gewöhnliche Produktion und erfasste ihn ein zweites
+        // Mal — so sagt sie, dass sie das Paket nicht liest.
+        ...dateiKopf(
+          DateiArt.paket,
+          version: produktionen.any((p) => p.folgeschritt)
+              ? kFormatVersion
+              : kFormatVersionOhneFotos,
+        ),
         'id': id,
         'erstellt': erstellt.toIso8601String(),
         'von': tagText(von),
@@ -164,8 +172,15 @@ enum ErfassungsArt {
   /// Schon erfasst, nur die Fertigware fehlt noch — sie steht bei diesem
   /// Artikel erst später fest (etwa nach dem Auszeichnen am Folgetag).
   /// [PaketProduktion.id] ist dann die Erfassung im Planer, nicht der
-  /// Auftrag; [PaketProduktion.rohKg] die erfasste Rohware.
-  fertigwareNachtragen('nachtragen');
+  /// Auftrag; [PaketProduktion.rohKg] die erfasste Rohware. Seit Fassung 7
+  /// erfasst die App dazu die Zeiten des Folgeschritts.
+  fertigwareNachtragen('nachtragen'),
+
+  /// Der Folgeschritt nach dem Zwischenabschluss der Prozesskette — eine
+  /// eigene Karte am Tag, an dem er im Board steht. Erfasst werden Start,
+  /// Ende Auflegen, Ende VPK und die Fertigware; sie gehören zur
+  /// Produktion [PaketProduktion.kettenId].
+  folgeschritt('folge');
 
   const ErfassungsArt(this.schluessel);
 
@@ -200,9 +215,11 @@ class PaketProduktion {
     this.art = ErfassungsArt.voll,
     this.linienEnde,
     this.fertigwareFolgt = false,
+    this.kettenId,
   });
 
-  /// Der Auftrag (Wurzel der Kette) im Planer.
+  /// Der Auftrag (Wurzel der Kette) im Planer — beim Folgeschritt sein
+  /// eigener Auftrag.
   final String id;
   final String artikelId;
   final String artikelnummer;
@@ -236,17 +253,26 @@ class PaketProduktion {
   /// Nur die Fertigware einer schon erfassten Produktion nachtragen.
   bool get nachtragen => art == ErfassungsArt.fertigwareNachtragen;
 
-  /// Wo die Linie nach dem Auflegen endet: `abkuehlen` — sonst (null) das
-  /// Verpacken. Benennt das dritte Zeitfeld ([linienEndeText]).
+  /// Der Folgeschritt einer Produktion mit Zwischenabschluss.
+  bool get folgeschritt => art == ErfassungsArt.folgeschritt;
+
+  /// Beim Folgeschritt: die Wurzel der Kette — die Produktion, zu der er
+  /// gehört.
+  final String? kettenId;
+
+  /// Wo die Linie nach dem Auflegen endet: `abschnitt1` — der Artikel hat
+  /// einen Zwischenabschluss, danach folgt der Folgeschritt —, sonst (null)
+  /// das Verpacken. Benennt das dritte Zeitfeld ([linienEndeText]).
+  /// (`abkuehlen` aus älteren Planern gilt wie `abschnitt1`.)
   final String? linienEnde;
 
   /// Die Fertigware steht bei diesem Artikel erst später fest — sie darf
   /// leer bleiben und wird nachgetragen.
   final bool fertigwareFolgt;
 
-  /// Wie das dritte Zeitfeld heißt: „Ende VPK" oder „Ende Abkühlen".
+  /// Wie das dritte Zeitfeld heißt: „Ende VPK" oder „Ende Abschnitt 1".
   String get linienEndeText =>
-      linienEnde == 'abkuehlen' ? 'Ende Abkühlen' : 'Ende VPK';
+      linienEnde == null ? 'Ende VPK' : 'Ende Abschnitt 1';
 
   JsonObjekt toJson() => {
         'id': id,
@@ -264,6 +290,7 @@ class PaketProduktion {
         if (art != ErfassungsArt.voll) 'art': art.schluessel,
         if (linienEnde != null) 'linienEnde': linienEnde,
         if (fertigwareFolgt) 'fertigwareFolgt': true,
+        if (kettenId != null) 'kettenId': kettenId,
       };
 
   static PaketProduktion ausJson(JsonObjekt j) {
@@ -284,6 +311,7 @@ class PaketProduktion {
       art: ErfassungsArt.aus(jsonTextOder(j, 'art')),
       linienEnde: jsonTextOder(j, 'linienEnde'),
       fertigwareFolgt: j['fertigwareFolgt'] == true,
+      kettenId: jsonTextOder(j, 'kettenId'),
     );
   }
 }

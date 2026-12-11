@@ -15,6 +15,8 @@ import '../../core/database/database.dart';
 import '../../core/providers/database_provider.dart';
 import '../../core/services/auto_backup_trigger.dart';
 import '../../core/services/navision_katalog.dart';
+import '../../core/services/produktion_erfassen_service.dart'
+    show kQuelleNurZeiten;
 import '../../core/services/prozess_vorlagen.dart';
 import '../../core/services/prozesskette_service.dart';
 import '../../core/theme/app_stil.dart';

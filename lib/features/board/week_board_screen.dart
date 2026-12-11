@@ -1635,6 +1635,9 @@ class _KartenInhalt extends ConsumerWidget {
             : null;
     const stichprobeHinweis = 'Stichprobe: Der Artikel ist eingemessen, '
         'diese Produktion bitte voll erfassen.';
+    const folgeHinweis = 'Folgeschritt: läuft nach dem Zwischenabschluss '
+        'der Prozesskette — frei verschiebbar, eigene Erfassung (Start, Ende '
+        'Auflegen, Ende VPK, Fertigware).';
     // Erledigt: blassgrün hinterlegt und grün umrandet — so sieht man in
     // der ganzen Woche auf einen Blick, was schon durch ist.
     final erledigt = task.erledigt != null;
@@ -1686,6 +1689,18 @@ class _KartenInhalt extends ConsumerWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
+              if (task.folgeschritt) ...[
+                const SizedBox(width: 4),
+                Tooltip(
+                  message: folgeHinweis,
+                  child: Icon(
+                    Icons.subdirectory_arrow_right,
+                    key: const ValueKey('karte-folgeschritt'),
+                    size: 13,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
               if (stichprobe) ...[
                 const SizedBox(width: 4),
                 Tooltip(
@@ -1799,6 +1814,15 @@ class _KartenInhalt extends ConsumerWidget {
                                   color: theme.colorScheme.onSurfaceVariant,
                                 ),
                               ),
+                              if (task.folgeschritt) ...[
+                                const SizedBox(height: 4),
+                                const StatusMarke(
+                                  'Folgeschritt',
+                                  key: ValueKey('karte-folgeschritt'),
+                                  icon: Icons.subdirectory_arrow_right,
+                                  hinweis: folgeHinweis,
+                                ),
+                              ],
                               if (stichprobe) ...[
                                 const SizedBox(height: 4),
                                 const StatusMarke(
@@ -3680,7 +3704,10 @@ class _SchrittTagKarte extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        abt?.anzeigeName ?? schritt.abteilungDbValue,
+                        [
+                          abt?.anzeigeName ?? schritt.abteilungDbValue,
+                          if (schritt.folgeschritt) 'Folgeschritt',
+                        ].join(' · '),
                         style: TextStyle(
                           fontWeight: FontWeight.w700,
                           fontSize: 13,

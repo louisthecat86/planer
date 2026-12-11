@@ -58,6 +58,25 @@ class ProductionHistory extends Table {
 
   TextColumn get notizen => text().nullable()();
 
+  // ── Folgeschritt ──────────────────────────────────────────────────────
+  // Bei Artikeln mit Zwischenabschluss endet die Linie mit [endeVpk]
+  // („Ende Abschnitt 1"). Der Folgeschritt läuft danach — oft am
+  // Folgetag — und wird in dieselbe Zeile erfasst: seine Zeiten hier,
+  // die Fertigware in [kgFertigware].
+
+  /// Tag des Folgeschritts.
+  DateTimeColumn get folgeDatum => dateTime().nullable()();
+
+  /// Start Auflegen im Folgeschritt als "HH:MM".
+  TextColumn get folgeStartzeit => text().nullable()();
+
+  /// Ende Auflegen im Folgeschritt als "HH:MM".
+  TextColumn get folgeEndzeit => text().nullable()();
+
+  /// Ende VPK im Folgeschritt als "HH:MM" — danach ist die Produktion
+  /// fertig.
+  TextColumn get folgeEndeVpk => text().nullable()();
+
   /// Herkunft der Zeile: 'import' (aus Excel geladen) oder 'app' (in der
   /// App erfasst). Steuert später, wie beim Export zurückgeschrieben wird.
   TextColumn get quelle =>

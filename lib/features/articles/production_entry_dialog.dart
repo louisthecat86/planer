@@ -16,7 +16,7 @@ import '../../core/utils/format.dart';
 import '../../core/utils/sheet_utils.dart';
 import '../../core/utils/zeit.dart';
 import 'article_detail_providers.dart'
-    show productProvider, productionHistoryProvider;
+    show productStepsProvider, productionHistoryProvider;
 
 /// Das EINE Formular, mit dem Produktionen erfasst werden — aus dem
 /// Artikel heraus genauso wie aus der Produktionserfassung der Woche.
@@ -32,6 +32,11 @@ import 'article_detail_providers.dart'
 ///
 /// Aus diesen Zeilen stammen Ausbeute und Leistung der Planung (Ø der
 /// letzten zehn Produktionen).
+///
+/// Hat der Artikel einen Zwischenabschluss in der Prozesskette, steht der
+/// Folgeschritt als eigener Teil darunter — mit eigenem Tag, eigenen
+/// Zeiten und der Fertigware. Er kann leer bleiben und später ergänzt
+/// werden; bis dahin ist die Produktion teilabgeschlossen.
 class ProductionEntryDialog extends ConsumerStatefulWidget {
   const ProductionEntryDialog({
     super.key,
@@ -98,6 +103,11 @@ class _ProductionEntryDialogState
   final _endController = TextEditingController();
   final _vpkController = TextEditingController();
   final _notizenController = TextEditingController();
+  // Folgeschritt
+  DateTime? _folgeDatum;
+  final _folgeStartController = TextEditingController();
+  final _folgeEndController = TextEditingController();
+  final _folgeVpkController = TextEditingController();
 
   bool _saving = false;
 
@@ -116,6 +126,10 @@ class _ProductionEntryDialogState
       _endController.text = e.endzeit ?? '';
       _vpkController.text = e.endeVpk ?? '';
       _notizenController.text = e.notizen ?? '';
+      _folgeDatum = e.folgeDatum;
+      _folgeStartController.text = e.folgeStartzeit ?? '';
+      _folgeEndController.text = e.folgeEndzeit ?? '';
+      _folgeVpkController.text = e.folgeEndeVpk ?? '';
     } else {
       final d = widget.vorschlagDatum ?? DateTime.now();
       _datum = DateTime(d.year, d.month, d.day);
@@ -138,6 +152,9 @@ class _ProductionEntryDialogState
     _endController.dispose();
     _vpkController.dispose();
     _notizenController.dispose();
+    _folgeStartController.dispose();
+    _folgeEndController.dispose();
+    _folgeVpkController.dispose();
     super.dispose();
   }
 
@@ -164,8 +181,22 @@ class _ProductionEntryDialogState
 
   static String _pad(int n) => n.toString().padLeft(2, '0');
 
-  String get _datumLabel =>
-      '${_pad(_datum.day)}.${_pad(_datum.month)}.${_datum.year}';
+  static String _tagText(DateTime d) =>
+      '${_pad(d.day)}.${_pad(d.month)}.${d.year}';
+
+  String get _datumLabel => _tagText(_datum);
+
+  /// Ist am Folgeschritt etwas eingetragen?
+  bool get _folgeBegonnen =>
+      _folgeStartController.text.trim().isNotEmpty ||
+      _folgeEndController.text.trim().isNotEmpty ||
+      _folgeVpkController.text.trim().isNotEmpty;
+
+  /// Dauer des Folgeschritts von Start bis Ende Auflegen.
+  double? get _folgeMinuten => ProduktionErfassenService.produktionszeitMinuten(
+        _folgeStartController.text,
+        _folgeEndController.text,
+      );
 
   static String _fmtKg(double v) =>
       Format.zahl(v, nachkomma: v == v.roundToDouble() ? 0 : 1);
@@ -185,6 +216,23 @@ class _ProductionEntryDialogState
     );
     if (picked != null) {
       setState(() => _datum = DateTime(picked.year, picked.month, picked.day));
+    }
+  }
+
+  Future<void> _folgeDatumWaehlen() async {
+    final morgen = DateTime.now().add(const Duration(days: 1));
+    final start = _folgeDatum ?? _datum;
+    final frueheste = DateTime(2020);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: start,
+      firstDate: start.isBefore(frueheste) ? start : frueheste,
+      lastDate: start.isAfter(morgen) ? start : morgen,
+    );
+    if (picked != null) {
+      setState(
+        () => _folgeDatum = DateTime(picked.year, picked.month, picked.day),
+      );
     }
   }
 
@@ -213,6 +261,14 @@ class _ProductionEntryDialogState
       return;
     }
     final fertig = _fertig;
+    final zwischen = hatZwischenabschluss(
+      ref.read(productStepsProvider(widget.productId)).valueOrNull ??
+          const <ProductStep>[],
+    );
+    // Der Folgeschritt zählt, sobald etwas an ihm steht — die Fertigware
+    // gehört dazu. Ohne Tag gilt der Tag der Produktion.
+    final mitFolge = zwischen &&
+        (_folgeBegonnen || (fertig != null && fertig > 0) || _folgeDatum != null);
 
     setState(() => _saving = true);
     try {
@@ -228,6 +284,14 @@ class _ProductionEntryDialogState
         endeVpk: _vpkController.text,
         notizen: _notizenController.text,
         vorhandeneId: widget.existing?.id,
+        folge: !zwischen
+            ? null
+            : FolgeErfassung(
+                datum: mitFolge ? (_folgeDatum ?? _datum) : null,
+                startzeit: _folgeStartController.text,
+                endzeit: _folgeEndController.text,
+                endeVpk: _folgeVpkController.text,
+              ),
       );
 
       ref
@@ -298,11 +362,24 @@ class _ProductionEntryDialogState
     final colors = theme.colorScheme;
     final k = _kennzahlen;
     final fertig = _fertig;
-    // Wie der Artikel erfasst wird: Name des dritten Zeitfelds, Fertigware
-    // später.
-    final artikel = ref.watch(productProvider(widget.productId)).valueOrNull;
-    final linienEnde = LinienEnde.von(artikel);
-    final folgt = fertigwareFolgt(artikel);
+    // Wie der Artikel erfasst wird: mit Zwischenabschluss in zwei
+    // Abschnitten — die Fertigware gehört dann zum Folgeschritt.
+    final schritte =
+        ref.watch(productStepsProvider(widget.productId)).valueOrNull ??
+            const <ProductStep>[];
+    final linienEnde = LinienEnde.von(schritte);
+    final zwischen = linienEnde == LinienEnde.abschnitt1;
+    final folgeMinuten = _folgeMinuten;
+    final fertigFeld = TextField(
+      key: const ValueKey('erfassung-fertig'),
+      controller: _fertigController,
+      decoration: const InputDecoration(labelText: 'Fertigware (kg)'),
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: [
+        FilteringTextInputFormatter.allow(RegExp(r'[\d.,]')),
+      ],
+      onChanged: (_) => setState(() {}),
+    );
 
     return DraggableScrollableSheet(
       initialChildSize: 0.85,
@@ -396,22 +473,10 @@ class _ProductionEntryDialogState
                       ],
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      controller: _fertigController,
-                      decoration: InputDecoration(
-                        labelText: 'Fertigware (kg)',
-                        helperText: folgt ? 'Folgt — später nachtragen' : null,
-                      ),
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters: [
-                        FilteringTextInputFormatter.allow(RegExp(r'[\d.,]')),
-                      ],
-                      onChanged: (_) => setState(() {}),
-                    ),
-                  ),
+                  if (!zwischen) ...[
+                    const SizedBox(width: 12),
+                    Expanded(child: fertigFeld),
+                  ],
                 ],
               ),
               const SizedBox(height: 14),
@@ -463,6 +528,116 @@ class _ProductionEntryDialogState
               ),
               const SizedBox(height: 14),
 
+              // Folgeschritt — nach dem Zwischenabschluss der Kette.
+              if (zwischen) ...[
+                Row(
+                  children: [
+                    Icon(
+                      Icons.subdirectory_arrow_right,
+                      size: 18,
+                      color: colors.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Folgeschritt',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'nach dem Zwischenabschluss — darf leer bleiben und '
+                        'später ergänzt werden',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: InkWell(
+                        key: const ValueKey('folge-datum'),
+                        onTap: _folgeDatumWaehlen,
+                        borderRadius: AppMasse.ecken,
+                        child: InputDecorator(
+                          decoration: const InputDecoration(
+                            labelText: 'Tag',
+                            prefixIcon: Icon(Icons.event),
+                          ),
+                          child: Text(
+                            _tagText(_folgeDatum ?? _datum),
+                            style: _folgeDatum == null
+                                ? TextStyle(color: colors.onSurfaceVariant)
+                                : null,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: fertigFeld),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('folge-start'),
+                        controller: _folgeStartController,
+                        decoration: const InputDecoration(
+                          labelText: 'Start Auflegen',
+                          hintText: '07:00',
+                        ),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('folge-ende'),
+                        controller: _folgeEndController,
+                        decoration: const InputDecoration(
+                          labelText: 'Ende Auflegen',
+                          hintText: '08:30',
+                        ),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('folge-vpk'),
+                        controller: _folgeVpkController,
+                        decoration: const InputDecoration(
+                          labelText: 'Ende VPK',
+                          hintText: '09:10',
+                        ),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                  ],
+                ),
+                if (folgeMinuten != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Folgeschritt: ${Zeit.lang(folgeMinuten)} von Start bis '
+                    'Ende Auflegen.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+              ],
+
               // Notizen
               TextField(
                 controller: _notizenController,
@@ -477,12 +652,12 @@ class _ProductionEntryDialogState
               _Vorschau(kennzahlen: k),
               if (fertig == null || fertig <= 0) ...[
                 const SizedBox(height: 8),
-                if (folgt)
+                if (zwischen)
                   const HinweisBox(
-                    'Die Fertigware dieses Artikels steht erst später fest. '
-                    'Die Produktion steht dann unter „Fertigware '
-                    'nachtragen" in der Produktionserfassung — erst mit ihr '
-                    'zählt die Ausbeute.',
+                    'Ohne Folgeschritt ist die Produktion teilabgeschlossen. '
+                    'Sie steht dann unter „Folgeschritt offen" in der '
+                    'Produktionserfassung — erst mit der Fertigware zählt '
+                    'die Ausbeute.',
                     art: StatusArt.info,
                   )
                 else

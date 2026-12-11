@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/constants/abteilungen.dart';
+import '../../core/constants/linien_ende.dart';
 import '../../core/database/database.dart';
 import '../../core/providers/database_provider.dart';
 import '../../core/providers/daten_waechter.dart';
@@ -133,9 +134,14 @@ class GeplanterSchritt {
     required this.tag,
     this.historie,
     this.maschineId,
+    this.folgeschritt = false,
   });
 
   final String stepId;
+
+  /// Der Block liegt hinter dem Zwischenabschluss — er gehört zum
+  /// Folgeschritt.
+  final bool folgeschritt;
   final int reihenfolge;
   final String abteilungDbValue;
 
@@ -472,6 +478,66 @@ HistorienLeistung? leistungAusProduktionen(
   );
 }
 
+/// Was der Folgeschritt der zuletzt erfassten Produktionen im Schnitt
+/// gebraucht hat: Ø Rohware der Produktion in Ø Zeit von Start bis Ende
+/// Auflegen des Folgeschritts. null ohne gemessenen Folgeschritt.
+///
+/// Gerechnet wird auf die Rohware — sie ist gewogen, die Menge im
+/// Folgeschritt nicht.
+HistorienLeistung? folgeLeistungAusProduktionen(
+  List<ProductionHistoryData> neuesteZuerst,
+) {
+  var summeKg = 0.0;
+  var summeMinuten = 0.0;
+  var anzahl = 0;
+  for (final h in neuesteZuerst) {
+    final kg = h.kgRohware;
+    if (kg == null || !kg.isFinite || kg <= 0) continue;
+    final minuten = ProduktionErfassenService.produktionszeitMinuten(
+      h.folgeStartzeit,
+      h.folgeEndzeit,
+    );
+    if (minuten == null || minuten <= 0) continue;
+    summeKg += kg;
+    summeMinuten += minuten;
+    anzahl++;
+    if (anzahl >= kLetzteProduktionen) break;
+  }
+  if (anzahl == 0) return null;
+  return HistorienLeistung(
+    mengeKg: summeKg / anzahl,
+    minuten: summeMinuten / anzahl,
+    anzahl: anzahl,
+  );
+}
+
+/// Die Blöcke, in denen ein Artikel durch die Abteilungen läuft:
+/// aufeinanderfolgende Schritte derselben Abteilung bilden einen Block —
+/// und der Zwischenabschluss trennt immer, auch mitten in einer
+/// Abteilung. So bekommt der Folgeschritt seine eigene Karte, selbst wenn
+/// er in derselben Abteilung läuft (etwa das Schocken im Froster der
+/// Bratstraße).
+List<({List<ProductStep> schritte, bool folge})> planBloecke(
+  List<ProductStep> stepsSortiert,
+) {
+  final grenze = zwischenabschlussIndex(stepsSortiert);
+  final ergebnis = <({List<ProductStep> schritte, bool folge})>[];
+  var i = 0;
+  while (i < stepsSortiert.length) {
+    final abt = stepsSortiert[i].abteilung;
+    final folge = grenze != null && i > grenze;
+    final block = <ProductStep>[];
+    while (i < stepsSortiert.length &&
+        stepsSortiert[i].abteilung == abt &&
+        (grenze != null && i > grenze) == folge) {
+      block.add(stepsSortiert[i]);
+      i++;
+    }
+    ergebnis.add((schritte: block, folge: folge));
+  }
+  return ergebnis;
+}
+
 /// Leistung aus den erfassten Produktionen des Artikels — siehe
 /// [leistungAusProduktionen].
 Future<HistorienLeistung?> historienLeistung(
@@ -568,6 +634,8 @@ Future<GeplanterPlan> berechneSchrittPlan({
   // Ø der letzten Produktionen: Grundlage der Bratstraße und Ersatz für
   // fehlende Leistungsdaten in allen anderen Abteilungen.
   final historie = leistungAusProduktionen(produktionen);
+  // Der Folgeschritt hat seine eigene gemessene Zeit.
+  final folgeHistorie = folgeLeistungAusProduktionen(produktionen);
 
   // Stammabteilung jeder Anlage: Ein Block plant auf eine Anlage SEINER
   // Abteilung — nur deren Spur gibt es im Board unter der Abteilung.
@@ -590,20 +658,30 @@ Future<GeplanterPlan> berechneSchrittPlan({
   // (z.B. Bratstraße = Verbufa + Bratstraße + Dampftunnel → ein Eintrag).
   // Innerhalb eines Blocks ist die Eingangsmenge überall dieselbe: Die
   // Grenze Roh/Fertig liegt immer hinter dem letzten Bratstraßen-Schritt.
+  // Der Zwischenabschluss trennt immer — der Folgeschritt wird ein
+  // eigener Auftrag (siehe [planBloecke]).
   final result = <GeplanterSchritt>[];
   var i = 0;
-  while (i < steps.length) {
-    final abt = steps[i].abteilung;
+  var ersterFolgeBlock = true;
+  for (final (schritte: block, :folge) in planBloecke(steps)) {
+    final abt = block.first.abteilung;
     final blockMenge = inputMengen[i];
-    final block = <ProductStep>[];
-    while (i < steps.length && steps[i].abteilung == abt) {
-      block.add(steps[i]);
-      i++;
-    }
+    i += block.length;
 
     final labels =
         block.map(_schrittBezeichnung).where((l) => l.isNotEmpty).toList();
-    final dauer = _blockDauer(block, blockMenge, historie);
+    // Der Folgeschritt rechnet mit seiner eigenen gemessenen Zeit — nie
+    // mit der Zeit der Linie, auch wenn er in derselben Abteilung läuft.
+    // Gemessen wird er dort, wo er beginnt: an seinem ersten Block.
+    final dauer = folge
+        ? _folgeDauer(
+            block,
+            blockMenge,
+            inputMengen[0],
+            ersterFolgeBlock ? folgeHistorie : null,
+          )
+        : _blockDauer(block, blockMenge, historie);
+    if (folge) ersterFolgeBlock = false;
 
     final notizen = StringBuffer();
     if (labels.length > 1) {
@@ -642,6 +720,7 @@ Future<GeplanterPlan> berechneSchrittPlan({
         historie: dauer.historie,
         notizen: notizen.isEmpty ? null : notizen.toString().trim(),
         tag: tagNorm,
+        folgeschritt: folge,
       ),
     );
   }
@@ -756,6 +835,32 @@ AbteilungsDauer _blockDauer(
   return ergebnis;
 }
 
+/// Dauer des Folgeschritts: der Ø der gemessenen Folgeschritte, auf die
+/// Rohware [rohKg] der Produktion hochgerechnet — ohne sie die
+/// hinterlegten Leistungsdaten des Blocks für [menge], sonst ein
+/// Platzhalter.
+AbteilungsDauer _folgeDauer(
+  List<ProductStep> block,
+  double menge,
+  double rohKg,
+  HistorienLeistung? folgeHistorie,
+) {
+  if (folgeHistorie != null) {
+    final m = folgeHistorie.minutenFuer(rohKg);
+    if (m.isFinite && m > 0 && m <= 60 * 24 * 7) {
+      return AbteilungsDauer(
+        minuten: m,
+        quelle: DauerQuelle.historie,
+        historie: folgeHistorie,
+        hinweise: 'Folgeschritt: Dauer aus ${folgeHistorie.herkunft}. ',
+      );
+    }
+  }
+  // Ohne gemessenen Folgeschritt nie die Zeit der Linie — deshalb ohne
+  // Historie.
+  return _blockDauer(block, menge, null);
+}
+
 /// Grundlage für die Dauer EINER Abteilung eines Artikels — einmal aus
 /// der Datenbank geladen, danach für jede Menge ohne Datenbank rechenbar.
 ///
@@ -766,7 +871,12 @@ class AbteilungsDauerModell {
   const AbteilungsDauerModell({
     required this.schritte,
     required this.historie,
+    this.folge = false,
   });
+
+  /// Der Block ist der Folgeschritt: [historie] ist dann die gemessene
+  /// Zeit des Folgeschritts, auf die Rohware gerechnet.
+  final bool folge;
 
   /// Die Schritte der Abteilung — ein zusammenhängender Block in der
   /// Reihenfolge des Prozesses.
@@ -784,8 +894,9 @@ class AbteilungsDauerModell {
 
   /// Dauer für [mengeKg] — die Eingangsmenge der Abteilung, wie sie am
   /// Auftrag steht.
-  AbteilungsDauer dauerFuer(double mengeKg) =>
-      _blockDauer(schritte, mengeKg, historie);
+  AbteilungsDauer dauerFuer(double mengeKg) => folge
+      ? _folgeDauer(schritte, mengeKg, mengeKg, historie)
+      : _blockDauer(schritte, mengeKg, historie);
 }
 
 /// Lädt das [AbteilungsDauerModell] für [abteilung] des Artikels. null,
@@ -798,34 +909,44 @@ Future<AbteilungsDauerModell?> ladeAbteilungsDauerModell(
   required String productId,
   required String abteilung,
   String? maschineId,
+  bool folgeschritt = false,
 }) async {
   final steps = await _ladeSchritte(db, productId);
 
-  // Zusammenhängende Blöcke dieser Abteilung — wie im Plan.
-  final bloecke = <List<ProductStep>>[];
-  var i = 0;
-  while (i < steps.length) {
-    if (steps[i].abteilung != abteilung) {
-      i++;
-      continue;
-    }
-    final block = <ProductStep>[];
-    while (i < steps.length && steps[i].abteilung == abteilung) {
-      block.add(steps[i]);
-      i++;
-    }
-    bloecke.add(block);
-  }
+  // Zusammenhängende Blöcke dieser Abteilung — wie im Plan, auf der
+  // richtigen Seite des Zwischenabschlusses.
+  final alleBloecke = planBloecke(steps);
+  final ersterFolge =
+      alleBloecke.where((b) => b.folge).firstOrNull?.schritte.first.id;
+  final alle = [
+    for (final b in alleBloecke)
+      if (b.schritte.first.abteilung == abteilung) b,
+  ];
+  final seite = alle.where((b) => b.folge == folgeschritt).toList();
+  final bloecke = [
+    for (final b in (seite.isEmpty ? alle : seite)) b.schritte,
+  ];
   if (bloecke.isEmpty) return null;
   final passend = maschineId == null
       ? null
       : bloecke
           .where((b) => b.any((s) => s.maschineId == maschineId))
           .firstOrNull;
+  final folge = folgeschritt && seite.isNotEmpty;
+  final schritte = passend ?? bloecke.first;
+  // Gemessen wird der Folgeschritt an seinem ersten Block.
+  final gemessen = folge && schritte.first.id == ersterFolge;
 
   return AbteilungsDauerModell(
-    schritte: passend ?? bloecke.first,
-    historie: await historienLeistung(db, productId),
+    schritte: schritte,
+    historie: !folge
+        ? await historienLeistung(db, productId)
+        : gemessen
+            ? folgeLeistungAusProduktionen(
+                await _ladeProduktionen(db, productId),
+              )
+            : null,
+    folge: folge,
   );
 }
 
@@ -888,6 +1009,7 @@ Future<String?> erstelleTasksAusPlan({
               geplanteMitarbeiter: s.mitarbeiter,
               parentTaskId: Value(previousTaskId),
               notizen: Value(s.notizen),
+              folgeschritt: Value(s.folgeschritt ? true : null),
             ),
           );
       wurzelId ??= taskId;

@@ -99,7 +99,12 @@ class BoardTask {
     this.erledigt,
     String? kettenId,
     required this.spurId,
+    this.folgeschritt = false,
   }) : kettenId = kettenId ?? parentTaskId ?? id;
+
+  /// Die Karte gehört zum Folgeschritt — hinter dem Zwischenabschluss der
+  /// Prozesskette. Erledigt wird sie mit dessen Erfassung.
+  final bool folgeschritt;
 
   final String id;
   final String productId;
@@ -694,6 +699,7 @@ Future<List<BoardTask>> _ladeBoardTasks(
         erledigt: erledigtStand[t.id],
         kettenId: wurzelVon[t.id]?.id,
         spurId: _spurKey(abteilung.dbValue, t.maschineId, anlagenSpuren),
+        folgeschritt: t.folgeschritt ?? false,
       ),
     );
   }
@@ -703,8 +709,10 @@ Future<List<BoardTask>> _ladeBoardTasks(
   // Artikel/Tag nur einmal — egal ob aus alter oder neuer Planung.
   final gruppen = <String, List<BoardTask>>{};
   for (final bt in perRow) {
+    // Der Folgeschritt bleibt eine eigene Karte, auch in derselben
+    // Abteilung am selben Tag.
     final key = '${bt.productId}|${bt.abteilung.dbValue}'
-        '|${bt.datum.toIso8601String()}';
+        '|${bt.datum.toIso8601String()}|${bt.folgeschritt}';
     (gruppen[key] ??= []).add(bt);
   }
 
@@ -746,6 +754,7 @@ Future<List<BoardTask>> _ladeBoardTasks(
         erledigt: _erledigtGebuendelt(g),
         kettenId: g.first.kettenId,
         spurId: g.first.spurId,
+        folgeschritt: g.first.folgeschritt,
       ),
     );
   }

@@ -949,7 +949,7 @@ void main() {
               abteilungName: 'Fertigware nachtragen',
               rohKg: 400,
               art: ErfassungsArt.fertigwareNachtragen,
-              linienEnde: 'abkuehlen',
+              linienEnde: 'abschnitt1',
               fertigwareFolgt: true,
             ),
             PaketProduktion(
@@ -970,7 +970,9 @@ void main() {
     test('Art, Ende der Linie und „folgt" gehen hin und zurück', () {
       final p = ErfassungsPaket.ausText(paket().alsText()).produktionen;
       expect(p.first.nachtragen, isTrue);
-      expect(p.first.linienEndeText, 'Ende Abkühlen');
+      expect(p.first.linienEndeText, 'Ende Abschnitt 1');
+      // Ältere Planer schickten „abkuehlen" — gilt genauso.
+      expect(p.last.linienEndeText, 'Ende Abschnitt 1');
       expect(p.last.art, ErfassungsArt.voll);
       expect(p.last.fertigwareFolgt, isTrue);
       expect(beispielPaket().produktionen.first.linienEndeText, 'Ende VPK');
@@ -1003,7 +1005,83 @@ void main() {
         ErfassungsErgebnis.ausText(text).produktionen.single.nurFertigware,
         isTrue,
       );
+      expect((jsonDecode(text) as Map)['version'], kFormatVersionMitNachtrag);
+    });
+  });
+
+  group('Folgeschritt', () {
+    ErfassungsPaket paket() => ErfassungsPaket(
+          id: 'paket-folge',
+          erstellt: DateTime(2026, 12, 11, 6),
+          von: DateTime(2026, 12, 11),
+          bis: DateTime(2026, 12, 12),
+          produktionen: [
+            PaketProduktion(
+              id: 't1',
+              artikelId: 'a1',
+              artikelnummer: '4711',
+              artikel: 'Rinderrouladen',
+              datum: DateTime(2026, 12, 11),
+              abteilung: 'bratstrasse',
+              abteilungName: 'Bratstraße',
+              rohKg: 400,
+              linienEnde: 'abschnitt1',
+              fertigwareFolgt: true,
+            ),
+            PaketProduktion(
+              id: 't3',
+              artikelId: 'a1',
+              artikelnummer: '4711',
+              artikel: 'Rinderrouladen',
+              datum: DateTime(2026, 12, 12),
+              abteilung: 'verpackung',
+              abteilungName: 'Verpackung',
+              rohKg: 400,
+              art: ErfassungsArt.folgeschritt,
+              kettenId: 't1',
+            ),
+          ],
+        );
+
+    test('Karte am Tag des Folgeschritts — hin und zurück als Fassung 7',
+        () {
+      final gelesen = ErfassungsPaket.ausText(paket().alsText());
+      expect((jsonDecode(paket().alsText()) as Map)['version'], kFormatVersion);
+      final folge = gelesen.produktionen.last;
+      expect(folge.folgeschritt, isTrue);
+      expect(folge.kettenId, 't1');
+
+      final s = Erfassungsstand()..paketOeffnen(gelesen);
+      var u = s.uebersicht(DateTime(2026, 12, 11, 7));
+      expect([for (final e in u.offen) e.id], ['t1']);
+      expect([for (final e in u.morgen) e.id], ['t3']);
+      u = s.uebersicht(DateTime(2026, 12, 12, 7));
+      expect([for (final e in u.offen) e.id], ['t1', 't3']);
+
+      s.produktionErfassen(
+        ErfassteProduktion(
+          produktionId: 't3',
+          artikelId: 'a1',
+          artikel: 'Rinderrouladen',
+          datum: DateTime(2026, 12, 12),
+          rohKg: 400,
+          fertigKg: 330,
+          start: '07:00',
+          ende: '08:30',
+          endeVpk: '09:10',
+          erfasstAm: DateTime(2026, 12, 12, 9),
+          folgeschritt: true,
+          kettenId: 't1',
+          folgeTag: DateTime(2026, 12, 12),
+        ),
+      );
+      final text = s.ergebnis(DateTime(2026, 12, 12, 10))!.alsText();
       expect((jsonDecode(text) as Map)['version'], kFormatVersion);
+      final e = ErfassungsErgebnis.ausText(text).produktionen.single;
+      expect(e.folgeschritt, isTrue);
+      expect(e.kettenId, 't1');
+      expect(e.folgeTag, DateTime(2026, 12, 12));
+      expect(e.mitFolgeschritt, isTrue);
     });
   });
 }

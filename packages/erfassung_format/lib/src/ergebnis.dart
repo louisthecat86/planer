@@ -62,8 +62,10 @@ class ErfassungsErgebnis {
         // geplante Rohware als gewogene ein.
         ...dateiKopf(
           DateiArt.ergebnis,
-          version: produktionen.any((p) => p.nurFertigware)
+          version: produktionen.any((p) => p.mitFolgeschritt)
               ? kFormatVersion
+              : produktionen.any((p) => p.nurFertigware)
+              ? kFormatVersionMitNachtrag
               : produktionen.any((p) => p.nurZeiten)
               ? kFormatVersionMitKurzErfassung
               : produktionen.any((p) => p.endeVpk != null)
@@ -165,6 +167,9 @@ class ErfassteProduktion {
     this.bemerkung,
     this.nurZeiten = false,
     this.nurFertigware = false,
+    this.folgeschritt = false,
+    this.kettenId,
+    this.folgeTag,
   });
 
   /// Der Auftrag (Wurzel der Kette) aus dem Paket.
@@ -204,6 +209,25 @@ class ErfassteProduktion {
   /// dann die Erfassung im Planer; [rohKg] die dort erfasste Rohware.
   final bool nurFertigware;
 
+  /// Der Folgeschritt einer Produktion mit Zwischenabschluss
+  /// ([ErfassungsArt.folgeschritt]): [produktionId] ist sein Auftrag,
+  /// [kettenId] die Produktion, zu der er gehört. [start], [ende] und
+  /// [endeVpk] sind seine Zeiten, [fertigKg] die Fertigware.
+  final bool folgeschritt;
+
+  /// Beim Folgeschritt: die Wurzel der Kette.
+  final String? kettenId;
+
+  /// Der Tag des Folgeschritts — beim Folgeschritt und beim Nachtrag mit
+  /// Zeiten.
+  final DateTime? folgeTag;
+
+  /// Trägt den Folgeschritt einer Produktion — als eigener Folgeschritt
+  /// oder als Nachtrag mit Zeiten. Seit Fassung 7.
+  bool get mitFolgeschritt =>
+      folgeschritt ||
+      (nurFertigware && (start != null || ende != null || endeVpk != null));
+
   /// Die Notiz, wie sie im Planer an der Produktion steht: Bemerkung,
   /// Charge und wer erfasst hat.
   String? get notiz {
@@ -239,6 +263,9 @@ class ErfassteProduktion {
         if (bemerkung != null) 'bemerkung': bemerkung,
         if (nurZeiten) 'nurZeiten': true,
         if (nurFertigware) 'nurFertigware': true,
+        if (folgeschritt) 'folgeschritt': true,
+        if (kettenId != null) 'kettenId': kettenId,
+        if (folgeTag != null) 'folgeTag': tagText(folgeTag!),
         'erfasstAm': erfasstAm.toIso8601String(),
       };
 
@@ -261,6 +288,11 @@ class ErfassteProduktion {
       erfasstAm: jsonZeitpunkt(j, 'erfasstAm', wo),
       nurZeiten: j['nurZeiten'] == true,
       nurFertigware: j['nurFertigware'] == true,
+      folgeschritt: j['folgeschritt'] == true,
+      kettenId: jsonTextOder(j, 'kettenId'),
+      folgeTag: jsonTextOder(j, 'folgeTag') == null
+          ? null
+          : jsonTag(j, 'folgeTag', wo),
     );
   }
 }

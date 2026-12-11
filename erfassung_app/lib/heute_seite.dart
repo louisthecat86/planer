@@ -63,14 +63,16 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
   Future<void> _erfassen(HeuteEintrag e, {bool fertig = false}) {
     final paket = _modell.stand.paket;
     final plan = e.plan;
-    // Im Planer schon erfasst: nur die Fertigware nachtragen.
-    if (plan != null && plan.nachtragen) {
+    // Der Folgeschritt nach dem Zwischenabschluss — als Karte oder für
+    // eine im Planer schon teilabgeschlossene Produktion.
+    if (plan != null && (plan.folgeschritt || plan.nachtragen)) {
       return Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => NachtragSeite(
+          builder: (_) => FolgeSeite(
             modell: _modell,
             geplant: plan,
             vorhanden: e.erfasst,
+            fertigMelden: fertig,
           ),
         ),
       );
@@ -112,6 +114,11 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
       artikel: e.artikel,
     );
     if (!mounted) return;
+    // Für den Folgeschritt sagt die Erfahrung der Linie nichts.
+    if (e.plan?.folgeschritt ?? false) {
+      melde(context, 'Folgeschritt gestartet: ${e.artikel}');
+      return;
+    }
     // Wie lange es nach der Erfahrung dauert — oder warum sich das nicht
     // sagen lässt.
     final start = _modell.stand.entwuerfe[e.id]?.start;
@@ -194,7 +201,8 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
         Widget karte(HeuteEintrag e) => _ProduktionsKarte(
               eintrag: e,
               jetzt: jetzt,
-              prognose: e.status == ProduktionsStatus.laeuft
+              prognose: e.status == ProduktionsStatus.laeuft &&
+                      !(e.plan?.folgeschritt ?? false)
                   ? _modell.stand.prognose(
                       artikelId: e.artikelId,
                       kg: e.rohKg,
@@ -207,15 +215,18 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
               onFertig: () => _erfassen(e, fertig: true),
             );
 
-        // Schon im Planer erfasst, nur die Fertigware fehlt noch.
+        // Im Planer teilabgeschlossen: Der Folgeschritt fehlt noch.
         Widget nachtragZeile(HeuteEintrag e) => TippZeile(
               key: ValueKey('nachtragen-${e.id}'),
               titel: e.artikel,
               unter: '${tagKurz(e.datum)} · '
                   '${zahlText(e.plan?.rohKg ?? 0)} kg Rohware · '
-                  'Fertigware fehlt',
+                  'Folgeschritt fehlt',
               streifen: farben.warnung,
-              rechts: Icon(Icons.scale_outlined, color: farben.warnung),
+              rechts: Icon(
+                Icons.subdirectory_arrow_right,
+                color: farben.warnung,
+              ),
               onTap: () => _erfassen(e),
             );
 
@@ -294,7 +305,7 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
               ),
             klappe(
               'nachtragen',
-              'Fertigware nachtragen',
+              'Folgeschritt offen',
               u.nachtragen,
               vorgabe: true,
               zeile: nachtragZeile,
@@ -316,8 +327,9 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
                 titel: e.artikel,
                 unter: [
                   tagKurz(e.datum),
-                  if (e.erfasst?.nurFertigware ?? false)
-                    'Fertigware nachgetragen'
+                  if ((e.erfasst?.nurFertigware ?? false) ||
+                      (e.erfasst?.folgeschritt ?? false))
+                    'Folgeschritt'
                   else if (e.erfasst?.nurZeiten ?? false)
                     'nur Zeiten ${e.erfasst?.start ?? '?'}–'
                         '${e.erfasst?.ende ?? '?'} Uhr'
@@ -553,7 +565,12 @@ class _ProduktionsKarte extends StatelessWidget {
                   ),
                 ),
                 const Spacer(),
-                if (plan?.art == ErfassungsArt.stichprobe)
+                if (plan?.folgeschritt ?? false)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: Marke('Folgeschritt', farbe: f.primary),
+                  )
+                else if (plan?.art == ErfassungsArt.stichprobe)
                   Padding(
                     padding: const EdgeInsets.only(left: 6),
                     child: Marke('Stichprobe', farbe: farben.warnung),

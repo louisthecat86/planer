@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 
+import '../constants/linien_ende.dart';
 import '../database/database.dart';
 import '../utils/datum.dart';
 
@@ -9,7 +10,9 @@ enum Erledigt {
   abgehakt,
 
   /// Die Produktion ist erfasst. Das macht alle Schritte ihrer Kette
-  /// erledigt, ohne dass jemand etwas abhaken muss.
+  /// erledigt, ohne dass jemand etwas abhaken muss — die Karten des
+  /// Folgeschritts (hinter dem Zwischenabschluss) erst, wenn auch er
+  /// erfasst ist.
   erfasst,
 }
 
@@ -147,6 +150,8 @@ class ErledigtService {
     final bisExkl = tagPlus(bis, 1);
 
     final erfasst = <String>{};
+    // Mit erfasstem Folgeschritt — erst das macht dessen Karten erledigt.
+    final fertig = <String>{};
     for (final block in _bloecke(produkte)) {
       final zeilen = await (db.select(db.productionHistory)
             ..where((h) => h.deletedAt.isNull())
@@ -156,13 +161,15 @@ class ErledigtService {
           .get();
       for (final h in zeilen) {
         erfasst.add(_schluessel(h.productId, h.datum));
+        if (folgeschrittErfasst(h)) fertig.add(_schluessel(h.productId, h.datum));
       }
     }
 
     return {
       for (final t in liste)
         if (wurzelVonAuftrag[t.id] case final w?
-            when erfasst.contains(_schluessel(w.productId, w.datum)))
+            when ((t.folgeschritt ?? false) ? fertig : erfasst)
+                .contains(_schluessel(w.productId, w.datum)))
           t.id,
     };
   }

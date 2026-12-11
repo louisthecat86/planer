@@ -765,31 +765,51 @@ in der App hinterlegt. Die eingebaute Beispielvorlage enthält keine
 Firmenangaben. Auch Formblattnummer, Namen und Stand für Kopf und Fuß des
 Projektberichts trägt jeder selbst ein.
 
-## Artikel, die nach der Linie weiterlaufen
+## Artikel, die nach der Linie weiterlaufen: Zwischenabschluss
 
 Manche Artikel werden an der Bratstraße gebraten, im Froster
-heruntergekühlt und danach außerhalb der Linie weiterverarbeitet:
-geschnitten und geschockt, oder verpackt und im Beutel gekocht und erst am
-Folgetag ausgezeichnet. Dafür gibt es am Artikel (Bearbeiten → Erfassung)
-zwei Einstellungen:
+heruntergekühlt und danach weiterverarbeitet: geschnitten und geschockt,
+oder verpackt und im Beutel gekocht und erst am Folgetag ausgezeichnet.
+Dafür sitzt in der **Prozesskette** des Artikels ein **Zwischenabschluss**
+hinter einem Schritt — gesetzt mit „Zwischenabschluss hier setzen" zwischen
+zwei Stationen oder per Antippen des Pfeils zwischen zwei Anlagen einer
+Station; das Kreuz an der Marke nimmt ihn wieder heraus. Er teilt die
+Produktion in zwei Abschnitte:
 
-- **Ende der Linie:** „Ende VPK" (Standard) oder „Ende Abkühlen". Gemessen
-  wird immer dasselbe — wie lange die Linie nach dem Auflegen noch belegt
-  ist (Nachlauf) —, nur das Feld heißt passend. Die Schritte danach
-  (Schneiden, Schocken, Kochen, Auszeichnen) stehen als eigene Schritte in
-  der Prozesskette und im Board.
-- **Fertigware steht erst später fest:** Am Produktionstag reichen Rohware
-  und Zeiten; die Produktion gilt als erfasst. Bis die Fertigware
-  nachgetragen ist, steht sie in der Produktionserfassung oben unter
-  „Fertigware nachtragen" (die letzten 30 Tage). Leistung und Zeiten
-  zählen sofort, Ausbeute und Einmessen erst mit der Fertigware.
+- **Abschnitt 1 (die Linie):** alles bis zum Zwischenabschluss. Erfasst
+  werden Rohware, Fleischeinwaage, Start, Ende Auflegen und „Ende
+  Abschnitt 1" (statt „Ende VPK"). Danach ist die Produktion
+  **teilabgeschlossen**; ihre Karten im Board werden grün.
+- **Folgeschritt:** alles danach. Er ist eine **eigene Karte** im Board
+  (markiert mit „Folgeschritt"), frei verschiebbar — etwa auf den
+  Folgetag —, auch wenn er in derselben Abteilung läuft. Erfasst werden
+  sein Tag, Start Auflegen, Ende Auflegen, Ende VPK und die Fertigware —
+  in dieselbe Zeile wie Abschnitt 1, im selben Formular. Erst dann werden
+  seine Karten grün.
 
-Auf dem Handy heißt das dritte Zeitfeld genauso, und die Fertigware ist
-als „folgt später" markiert. Was im Planer noch auf die Fertigware wartet,
-geht mit jedem Paket aufs Handy und steht dort unter „Fertigware
-nachtragen": nur die ausgezeichnete Menge eintragen. Beim Einlesen trägt
-der Planer sie in die vorhandene Erfassung ein — keine zweite Zeile.
-Ein Ergebnis mit Nachtrag hat Fassung 6 des Formats.
+Leistung und Zeiten der Linie zählen sofort, Ausbeute und Einmessen erst
+mit der Fertigware — Verlust und Ausbeute rechnen aus Rohware,
+Fleischeinwaage und Fertigware wie sonst, nur über zwei Tage. Die Dauer
+des Folgeschritts plant der Planer aus dem Ø der gemessenen Folgeschritte
+(an seinem ersten Block), ohne sie aus den Leistungsdaten — nie aus der
+Zeit der Linie. Teilabgeschlossene Produktionen stehen in der
+Produktionserfassung oben unter „Folgeschritt offen" (die letzten 30
+Tage). Den Zwischenabschluss bekommen Aufträge, die ab dann eingeplant
+werden.
+
+Auf dem Handy heißt das dritte Zeitfeld bei diesen Artikeln „Ende
+Abschnitt 1", und die Fertigware fehlt im Formular — sie gehört zum
+Folgeschritt. Der Folgeschritt kommt als **eigene Karte** am Tag, an dem
+er im Board steht (Marke „Folgeschritt"): „Start" hält den Start
+Auflegen fest, „Fertig" öffnet sein Formular mit Start Auflegen, Ende
+Auflegen, Ende VPK und Fertigware. Abschnitt 1 und Folgeschritt dürfen im
+selben Ergebnis stecken — der Planer liest Abschnitt 1 zuerst ein. Im
+Planer schon teilabgeschlossene Produktionen, deren Folgeschritt nicht
+als Karte im Paket steht, stehen auf dem Handy unter „Folgeschritt offen"
+mit demselben Formular. Beim Einlesen landet alles in der vorhandenen
+Erfassung — keine zweite Zeile. Ein Paket oder Ergebnis mit Folgeschritt
+hat Fassung 7 des Formats; eine ältere App liest ein solches Paket nicht,
+statt den Folgeschritt als zweite Produktion zu erfassen.
 
 ## Einmessen
 

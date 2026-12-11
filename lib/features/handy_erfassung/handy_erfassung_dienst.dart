@@ -11,6 +11,7 @@ import '../../core/constants/linien_ende.dart';
 import '../../core/constants/parameter_namen.dart';
 import '../../core/database/database.dart';
 import '../../core/services/artikel_fotos.dart';
+import '../../core/services/erledigt_service.dart';
 import '../../core/services/produktion_erfassen_service.dart';
 import '../../core/services/prozesskette_service.dart';
 import '../../core/utils/krypto.dart';
@@ -429,6 +430,99 @@ class HandyErfassungDienst {
     return hmacSha256(geheimnis, utf8.encode('ergebnis:$paketId'));
   }
 
+  /// Die Folgeschritte von [erster] bis einschließlich [letzter], die noch
+  /// nicht erfasst sind — je Produktion eine Karte am Tag ihres ersten
+  /// Folgeschritt-Auftrags.
+  Future<List<_FolgeKarte>> _folgeschritte(
+    DateTime erster,
+    DateTime letzter,
+  ) async {
+    final tasks = await (_db.select(_db.productionTasks)
+          ..where((t) => t.deletedAt.isNull())
+          ..where((t) => t.folgeschritt.equals(true))
+          ..where((t) => t.datum.isBiggerOrEqualValue(erster))
+          ..where(
+            (t) => t.datum.isSmallerThanValue(
+              DateTime(letzter.year, letzter.month, letzter.day + 1),
+            ),
+          )
+          ..where((t) => t.status.isNotIn(const ['storniert'])))
+        .get();
+    if (tasks.isEmpty) return const [];
+    final wurzelVon = await ErledigtService.wurzeln(_db, tasks);
+
+    // Je Kette der früheste Folgeschritt-Auftrag.
+    final erste = <String, ProductionTask>{};
+    for (final t in tasks) {
+      final w = wurzelVon[t.id];
+      if (w == null || w.id == t.id) continue;
+      final bisher = erste[w.id];
+      if (bisher == null ||
+          t.datum.isBefore(bisher.datum) ||
+          (t.datum == bisher.datum && t.sortierung < bisher.sortierung)) {
+        erste[w.id] = t;
+      }
+    }
+    if (erste.isEmpty) return const [];
+
+    final artikelIds = {for (final t in erste.values) t.productId};
+    final produkte = {
+      for (final p in await (_db.select(_db.products)
+            ..where((p) => p.id.isIn(artikelIds)))
+          .get())
+        p.id: p,
+    };
+    final historie = await (_db.select(_db.productionHistory)
+          ..where((h) => h.deletedAt.isNull())
+          ..where((h) => h.productId.isIn(artikelIds)))
+        .get();
+    ProductionHistoryData? zeileVon(String artikelId, DateTime tag) {
+      for (final h in historie) {
+        if (h.productId == artikelId && _tag(h.datum) == tag) return h;
+      }
+      return null;
+    }
+
+    final karten = <_FolgeKarte>[];
+    for (final MapEntry(key: wurzelId, value: t) in erste.entries) {
+      final w = wurzelVon[t.id]!;
+      final p = produkte[t.productId];
+      if (p == null || p.deletedAt != null) continue;
+      final wurzelTag = _tag(w.datum);
+      final zeile = zeileVon(t.productId, wurzelTag);
+      // Schon erfasst: keine Karte mehr.
+      if (zeile != null && folgeschrittErfasst(zeile)) continue;
+      final abt = _abteilung(t.abteilung);
+      final fertig = w.fertigMengeKg;
+      karten.add(
+        _FolgeKarte(
+          artikelId: t.productId,
+          wurzelTag: wurzelTag,
+          produktion: PaketProduktion(
+            id: t.id,
+            artikelId: t.productId,
+            artikelnummer: p.artikelnummer,
+            artikel: p.artikelbezeichnung,
+            datum: _tag(t.datum),
+            abteilung: t.abteilung,
+            abteilungName: abt?.anzeigeName ?? t.abteilung,
+            abteilungFarbe: abt?.farbwert,
+            start: zeitAus(t.startZeit),
+            // Erfasst, sonst geplant.
+            rohKg: zeile?.kgRohware ?? w.mengeKg,
+            fertigKg: fertig != null && fertig > 0 ? fertig : null,
+            art: ErfassungsArt.folgeschritt,
+            kettenId: wurzelId,
+          ),
+        ),
+      );
+    }
+    karten.sort(
+      (a, b) => a.produktion.datum.compareTo(b.produktion.datum),
+    );
+    return karten;
+  }
+
   /// Das Paket fürs Handy: die noch nicht erfassten Produktionen — je mit
   /// ihrer [ErfassungsArt] ([GeplanteProduktion.pflicht]) — von
   /// [von] bis einschließlich [bis] und die Maschineneinstellungen aller
@@ -454,18 +548,31 @@ class HandyErfassungDienst {
       for (final liste in geplant.values)
         for (final g in liste) g.task.productId,
     };
-    // Schon erfasst, nur die Fertigware fehlt noch: kommt mit, damit sie
-    // am Handy nachgetragen werden kann.
-    final nachtragen =
-        await offeneFertigwareLaden(_db, heute: jetzt ?? DateTime.now());
-    ids.addAll([for (final o in nachtragen) o.eintrag.productId]);
-    final produkte = {
-      for (final p in await _db.select(_db.products).get()) p.id: p,
+    // Die Folgeschritte im Zeitraum: je Produktion eine eigene Karte am
+    // Tag ihres ersten Folgeschritt-Auftrags.
+    final folge = await _folgeschritte(erster, letzter);
+    ids.addAll([for (final f in folge) f.artikelId]);
+    final mitFolgeKarte = {
+      for (final f in folge) '${f.artikelId}|${tagText(f.wurzelTag)}',
     };
-    String? linienEnde(String artikelId) {
-      final l = LinienEnde.von(produkte[artikelId]);
-      return l == LinienEnde.vpk ? null : l.dbWert;
-    }
+    // Schon erfasst, der Folgeschritt fehlt noch: kommt mit, damit er am
+    // Handy erfasst werden kann — außer er steht als Karte im Zeitraum.
+    final nachtragen = [
+      for (final o
+          in await offeneFertigwareLaden(_db, heute: jetzt ?? DateTime.now()))
+        if (!mitFolgeKarte.contains(
+          '${o.eintrag.productId}|${tagText(_tag(o.eintrag.datum))}',
+        ))
+          o,
+    ];
+    ids.addAll([for (final o in nachtragen) o.eintrag.productId]);
+    // Mit Zwischenabschluss in der Kette: drittes Zeitfeld „Ende
+    // Abschnitt 1", die Fertigware folgt.
+    final mitZwischenabschluss = await artikelMitZwischenabschluss(_db);
+    String? linienEnde(String artikelId) =>
+        mitZwischenabschluss.contains(artikelId)
+            ? LinienEnde.abschnitt1.dbWert
+            : null;
 
     bool mit(String artikelId) => !nurGeplante || ids.contains(artikelId);
     final id = const Uuid().v4();
@@ -500,8 +607,10 @@ class HandyErfassungDienst {
                       ? ErfassungsArt.voll
                       : ErfassungsArt.nurZeiten,
               linienEnde: linienEnde(g.task.productId),
-              fertigwareFolgt: fertigwareFolgt(produkte[g.task.productId]),
+              fertigwareFolgt:
+                  mitZwischenabschluss.contains(g.task.productId),
             ),
+        for (final f in folge) f.produktion,
         for (final o in nachtragen)
           PaketProduktion(
             id: o.eintrag.id,
@@ -510,7 +619,7 @@ class HandyErfassungDienst {
             artikel: o.artikelName,
             datum: _tag(o.eintrag.datum),
             abteilung: '',
-            abteilungName: 'Fertigware nachtragen',
+            abteilungName: 'Folgeschritt',
             rohKg: o.eintrag.kgRohware ?? 0,
             art: ErfassungsArt.fertigwareNachtragen,
             linienEnde: linienEnde(o.eintrag.productId),
@@ -840,6 +949,39 @@ class HandyErfassungDienst {
 
   // ── Ergebnis ────────────────────────────────────────────────────────
 
+  /// Die Erfassung, in die der Folgeschritt [e] gehört — null, wenn es
+  /// sie (noch) nicht gibt. Beim Nachtrag ist [ErfassteProduktion.
+  /// produktionId] die Erfassung selbst; beim Folgeschritt zählt die
+  /// Wurzel der Kette: dieselbe Produktion wie in der Produktionserfassung,
+  /// über Artikel und Tag.
+  Future<ProductionHistoryData?> _folgeZeile(ErfassteProduktion e) async {
+    if (e.nurFertigware) {
+      return (_db.select(_db.productionHistory)
+            ..where((h) => h.id.equals(e.produktionId))
+            ..where((h) => h.deletedAt.isNull()))
+          .getSingleOrNull();
+    }
+    final kette = e.kettenId;
+    if (kette == null) return null;
+    final wurzel = await (_db.select(_db.productionTasks)
+          ..where((t) => t.id.equals(kette)))
+        .getSingleOrNull();
+    if (wurzel == null) return null;
+    final tag = _tag(wurzel.datum);
+    return (_db.select(_db.productionHistory)
+          ..where((h) => h.deletedAt.isNull())
+          ..where((h) => h.productId.equals(wurzel.productId))
+          ..where((h) => h.datum.isBiggerOrEqualValue(tag))
+          ..where(
+            (h) => h.datum.isSmallerThanValue(
+              DateTime(tag.year, tag.month, tag.day + 1),
+            ),
+          )
+          ..orderBy([(h) => OrderingTerm.asc(h.createdAt)])
+          ..limit(1))
+        .getSingleOrNull();
+  }
+
   /// Was [ergebnis] im Planer bewirken würde — geändert wird noch nichts.
   Future<ErgebnisVorschau> vorschau(ErfassungsErgebnis ergebnis) async {
     final produkte = {
@@ -869,36 +1011,54 @@ class HandyErfassungDienst {
         );
         continue;
       }
-      // Nachtrag der Fertigware: Die Erfassung muss es noch geben.
-      if (e.nurFertigware) {
-        final alt = await (_db.select(_db.productionHistory)
-              ..where((h) => h.id.equals(e.produktionId))
-              ..where((h) => h.deletedAt.isNull()))
-            .getSingleOrNull();
+      // Folgeschritt (auch als Nachtrag der Fertigware): Die Erfassung
+      // von Abschnitt 1 muss es geben — im Planer oder in diesem Ergebnis.
+      if (e.nurFertigware || e.folgeschritt) {
+        final alt = await _folgeZeile(e);
+        final mitKommend = alt == null && e.folgeschritt
+            ? ergebnis.produktionen
+                .where(
+                  (x) =>
+                      !x.folgeschritt &&
+                      !x.nurFertigware &&
+                      x.produktionId == e.kettenId,
+                )
+                .firstOrNull
+            : null;
         final fertig = e.fertigKg;
-        final roh = alt?.kgRohware;
-        final fehler = alt == null
-            ? 'Die Erfassung, zu der die Fertigware gehört, gibt es im '
-                'Planer nicht mehr.'
-            : fertig == null || fertig <= 0
-                ? 'Nachtrag ohne Fertigware.'
-                : roh != null && fertig > roh
+        final roh = alt?.kgRohware ??
+            (mitKommend == null || mitKommend.nurZeiten
+                ? null
+                : mitKommend.rohKg);
+        final fehler = alt == null && mitKommend == null
+            ? (e.nurFertigware
+                ? 'Die Erfassung, zu der die Fertigware gehört, gibt es im '
+                    'Planer nicht mehr.'
+                : 'Abschnitt 1 dieser Produktion ist im Planer noch nicht '
+                    'erfasst — zuerst ihn einlesen.')
+            : (fertig == null || fertig <= 0) &&
+                    (e.start == null || e.ende == null)
+                ? 'Folgeschritt ohne Zeiten und ohne Fertigware.'
+                : fertig != null && roh != null && fertig > roh
                     ? 'Mehr Fertigware als Rohware geht nicht — bitte prüfen.'
                     : null;
+        final schon = alt != null && folgeschrittErfasst(alt);
         produktionen.add(
           ProduktionVorschau(
             erfasst: e,
             stand: fehler != null
                 ? ProduktionStand.fehlerhaft
-                : alt!.kgFertigware == null
-                    ? ProduktionStand.neu
-                    : ProduktionStand.schonErfasst,
+                : schon
+                    ? ProduktionStand.schonErfasst
+                    : ProduktionStand.neu,
             artikel: artikel,
             hinweis: fehler ??
-                (alt!.kgFertigware == null
-                    ? null
-                    : 'Die Fertigware ist schon eingetragen — anhaken '
-                        'überschreibt sie.'),
+                (schon
+                    ? 'Der Folgeschritt ist schon erfasst — anhaken '
+                        'überschreibt ihn.'
+                    : mitKommend != null
+                        ? 'Abschnitt 1 kommt mit diesem Ergebnis.'
+                        : null),
           ),
         );
         continue;
@@ -1416,14 +1576,33 @@ class HandyErfassungDienst {
       }
 
       var p = 0;
-      for (final x in produktionen) {
+      // Abschnitt 1 vor den Folgeschritten — kommen beide mit demselben
+      // Ergebnis, gibt es seine Erfassung dann schon.
+      bool folge(ProduktionVorschau x) =>
+          x.erfasst.folgeschritt || x.erfasst.nurFertigware;
+      for (final x in [
+        ...produktionen.where((x) => !folge(x)),
+        ...produktionen.where(folge),
+      ]) {
         if (!x.moeglich) continue;
         final e = x.erfasst;
-        if (e.nurFertigware) {
-          await ProduktionErfassenService.fertigwareNachtragen(
+        if (folge(x)) {
+          final zeile = await _folgeZeile(e);
+          if (zeile == null) continue;
+          final mitZeiten =
+              e.start != null || e.ende != null || e.endeVpk != null;
+          await ProduktionErfassenService.folgeschrittEintragen(
             db: _db,
-            historieId: e.produktionId,
-            kgFertigware: e.fertigKg!,
+            historieId: zeile.id,
+            kgFertigware: e.fertigKg,
+            folge: mitZeiten
+                ? FolgeErfassung(
+                    datum: e.folgeTag ?? (e.folgeschritt ? e.datum : null),
+                    startzeit: e.start,
+                    endzeit: e.ende,
+                    endeVpk: e.endeVpk,
+                  )
+                : null,
             notiz: e.notiz,
           );
           p++;
@@ -1575,4 +1754,18 @@ class HandyErfassungDienst {
     );
     return true;
   }
+}
+
+/// Ein Folgeschritt fürs Paket — mit dem Tag der Produktion, zu der er
+/// gehört.
+class _FolgeKarte {
+  const _FolgeKarte({
+    required this.artikelId,
+    required this.wurzelTag,
+    required this.produktion,
+  });
+
+  final String artikelId;
+  final DateTime wurzelTag;
+  final PaketProduktion produktion;
 }
