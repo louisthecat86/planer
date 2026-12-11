@@ -31,6 +31,11 @@ class _ProductionTab extends ConsumerWidget {
           );
         }
 
+        // Wie der Artikel die Linie enden lässt — für die Spalte.
+        final linienEnde = LinienEnde.von(
+          ref.watch(productProvider(productId)).valueOrNull,
+        );
+
         Future<void> bearbeiten(ProductionHistoryData r) async {
           final geaendert = await ProductionEntryDialog.show(
             context,
@@ -68,10 +73,11 @@ class _ProductionTab extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (breit) const _HistorieKopf(),
+                      if (breit) _HistorieKopf(linienEnde: linienEnde),
                       for (var i = 0; i < rows.length; i++)
                         _HistorieZeile(
                           eintrag: rows[i],
+                          linienEnde: linienEnde,
                           breit: breit,
                           letzte: i == rows.length - 1,
                           onTap: () => bearbeiten(rows[i]),
@@ -220,7 +226,9 @@ const List<FontFeature> _histZiffern = [FontFeature.tabularFigures()];
 /// Spaltenköpfe der Produktionsliste — dieselben Breiten wie
 /// [_HistorieZeile].
 class _HistorieKopf extends StatelessWidget {
-  const _HistorieKopf();
+  const _HistorieKopf({required this.linienEnde});
+
+  final LinienEnde linienEnde;
 
   @override
   Widget build(BuildContext context) {
@@ -251,7 +259,7 @@ class _HistorieKopf extends StatelessWidget {
           ),
           rechts('Start', _HistSpalten.zeit),
           rechts('Ende Aufl.', _HistSpalten.zeit),
-          rechts('Ende VPK', _HistSpalten.zeit),
+          rechts('Ende ${linienEnde.kurz}', _HistSpalten.zeit),
           rechts('Rohware', _HistSpalten.menge),
           rechts('davon Fleisch', _HistSpalten.menge),
           rechts('Fertigware', _HistSpalten.menge),
@@ -271,12 +279,14 @@ class _HistorieKopf extends StatelessWidget {
 class _HistorieZeile extends StatelessWidget {
   const _HistorieZeile({
     required this.eintrag,
+    required this.linienEnde,
     required this.breit,
     required this.letzte,
     required this.onTap,
   });
 
   final ProductionHistoryData eintrag;
+  final LinienEnde linienEnde;
 
   /// Breite Tabelle mit allen Spalten — sonst zweizeilig.
   final bool breit;
@@ -310,7 +320,7 @@ class _HistorieZeile extends StatelessWidget {
         '$start – $ende'
       else if (start != null)
         start,
-      if (vpk != null) 'VPK $vpk',
+      if (vpk != null) '${linienEnde.kurz} $vpk',
     ].join(' · ');
     final notiz = e.notizen?.trim() ?? '';
     final ausApp = e.quelle == 'app';

@@ -519,13 +519,20 @@ class _ErfassenSeiteState extends State<ErfassenSeite>
                         onChanged: () => setState(() => _fehler = null),
                       ),
                       const SizedBox(height: 10),
+                      // Steht die Fertigware erst später fest (z. B. nach dem
+                      // Auszeichnen am Folgetag), bleibt sie hier leer und
+                      // wird nachgetragen.
                       _MengenFeld(
                         controller: _fertig,
-                        label: 'Fertigware (kg)',
+                        label: plan?.fertigwareFolgt ?? false
+                            ? 'Fertigware (kg) — folgt später'
+                            : 'Fertigware (kg)',
                         kennung: 'fertig',
                         plan: plan?.fertigKg,
-                        autofocus: widget.fertigMelden,
-                        hervorheben: widget.fertigMelden,
+                        autofocus: widget.fertigMelden &&
+                            !(plan?.fertigwareFolgt ?? false),
+                        hervorheben: widget.fertigMelden &&
+                            !(plan?.fertigwareFolgt ?? false),
                         onChanged: () => setState(() => _fehler = null),
                       ),
                     ],
@@ -570,7 +577,7 @@ class _ErfassenSeiteState extends State<ErfassenSeite>
                           Expanded(
                             child: ZeitFeld(
                               controller: _endeVpk,
-                              label: 'Ende VPK',
+                              label: plan?.linienEndeText ?? 'Ende VPK',
                               kennung: 'EndeVpk',
                               onChanged: () => setState(() => _fehler = null),
                             ),
@@ -580,8 +587,9 @@ class _ErfassenSeiteState extends State<ErfassenSeite>
                             child: Padding(
                               padding: const EdgeInsets.only(top: 6),
                               child: Text(
-                                'Wann das Letzte verpackt ist. Die Leistung '
-                                'zählt von Start bis Ende Auflegen.',
+                                '${plan?.linienEnde == 'abkuehlen' ? 'Wann das Letzte heruntergekühlt aus dem Froster kommt.' : 'Wann das Letzte verpackt ist.'} '
+                                'Die Leistung zählt von Start bis Ende '
+                                'Auflegen.',
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: f.onSurfaceVariant,
                                 ),

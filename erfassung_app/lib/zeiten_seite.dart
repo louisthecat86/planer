@@ -309,7 +309,7 @@ class _ZeitenSeiteState extends State<ZeitenSeite> with WidgetsBindingObserver {
                   Expanded(
                     child: ZeitFeld(
                       controller: _endeVpk,
-                      label: 'Ende VPK',
+                      label: _plan.linienEndeText,
                       kennung: 'EndeVpk',
                       onChanged: () => setState(() => _fehler = null),
                     ),
@@ -323,7 +323,7 @@ class _ZeitenSeiteState extends State<ZeitenSeite> with WidgetsBindingObserver {
                           if (dauer != null) 'Dauer ${dauerText(dauer)}',
                           if (bisVpk != null) 'bis VPK ${dauerText(bisVpk)}',
                           if (dauer == null && bisVpk == null)
-                            'Ende VPK ist freiwillig.',
+                            '${_plan.linienEndeText} ist freiwillig.',
                         ].join('\n'),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: f.onSurfaceVariant,

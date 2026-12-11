@@ -8,6 +8,7 @@ import 'erfassen_seite.dart';
 import 'modell.dart';
 import 'stand.dart';
 import 'stil.dart';
+import 'nachtrag_seite.dart';
 import 'zeiten_seite.dart';
 
 /// Der Bereich „Heute": die Arbeitsliste an der Anlage.
@@ -62,6 +63,18 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
   Future<void> _erfassen(HeuteEintrag e, {bool fertig = false}) {
     final paket = _modell.stand.paket;
     final plan = e.plan;
+    // Im Planer schon erfasst: nur die Fertigware nachtragen.
+    if (plan != null && plan.nachtragen) {
+      return Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => NachtragSeite(
+            modell: _modell,
+            geplant: plan,
+            vorhanden: e.erfasst,
+          ),
+        ),
+      );
+    }
     // Eingemessen: nur die Zeiten — es sei denn, sie ist schon voll
     // erfasst.
     if (plan != null &&
@@ -194,6 +207,18 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
               onFertig: () => _erfassen(e, fertig: true),
             );
 
+        // Schon im Planer erfasst, nur die Fertigware fehlt noch.
+        Widget nachtragZeile(HeuteEintrag e) => TippZeile(
+              key: ValueKey('nachtragen-${e.id}'),
+              titel: e.artikel,
+              unter: '${tagKurz(e.datum)} · '
+                  '${zahlText(e.plan?.rohKg ?? 0)} kg Rohware · '
+                  'Fertigware fehlt',
+              streifen: farben.warnung,
+              rechts: Icon(Icons.scale_outlined, color: farben.warnung),
+              onTap: () => _erfassen(e),
+            );
+
         // Eingemessene Artikel: nur Zeiten, freiwillig — sie zählen nicht
         // als offen.
         final pflicht = [
@@ -268,6 +293,13 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
                 ),
               ),
             klappe(
+              'nachtragen',
+              'Fertigware nachtragen',
+              u.nachtragen,
+              vorgabe: true,
+              zeile: nachtragZeile,
+            ),
+            klappe(
               'freiwillig',
               'Nur Zeiten · freiwillig',
               freiwillig,
@@ -284,7 +316,9 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
                 titel: e.artikel,
                 unter: [
                   tagKurz(e.datum),
-                  if (e.erfasst?.nurZeiten ?? false)
+                  if (e.erfasst?.nurFertigware ?? false)
+                    'Fertigware nachgetragen'
+                  else if (e.erfasst?.nurZeiten ?? false)
                     'nur Zeiten ${e.erfasst?.start ?? '?'}–'
                         '${e.erfasst?.ende ?? '?'} Uhr'
                   else if (e.rohKg case final kg?)

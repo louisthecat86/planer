@@ -16,6 +16,7 @@ import '../articles/production_entry_dialog.dart';
 import '../bedarf/bedarf_screen.dart' show heuteProvider;
 import 'einmessung.dart';
 import 'erfassung_druck.dart';
+import 'fertigware_offen.dart';
 import 'geplante_produktion.dart';
 
 // ---------------------------------------------------------------------------
@@ -38,6 +39,19 @@ final erfassungWocheDatenProvider = FutureProvider<
   neuLadenBeiAenderung(ref, db);
   final montag = ref.watch(erfassungWocheProvider);
   return geplanteProduktionenLaden(db, montag, tagPlus(montag, 5));
+});
+
+/// Erfassungen, denen die Fertigware noch fehlt — bei Artikeln, deren
+/// Fertigware erst später feststeht (fertigware_offen.dart).
+final offeneFertigwareProvider =
+    FutureProvider.autoDispose<List<OffeneFertigware>>((ref) async {
+  final db = ref.watch(databaseProvider);
+  neuLadenBeiAenderung(
+    ref,
+    db,
+    tabellen: [db.productionHistory, db.products],
+  );
+  return offeneFertigwareLaden(db, heute: ref.watch(heuteProvider));
 });
 
 // ---------------------------------------------------------------------------
@@ -76,6 +90,7 @@ class _ProduktionErfassungScreenState
     final montag = ref.watch(erfassungWocheProvider);
     final async = ref.watch(erfassungWocheDatenProvider);
     final heute = ref.watch(heuteProvider);
+    final offen = ref.watch(offeneFertigwareProvider).valueOrNull ?? const [];
     final kw = isoKalenderwoche(montag);
 
     return Scaffold(
@@ -161,7 +176,7 @@ class _ProduktionErfassungScreenState
           ],
         ),
         data: (gruppen) {
-          if (gruppen.isEmpty) {
+          if (gruppen.isEmpty && offen.isEmpty) {
             // ConstrainedBox hat keinen const-Konstruktor — deshalb steht
             // `const` erst innen.
             return Center(
@@ -180,6 +195,10 @@ class _ProduktionErfassungScreenState
           return ListView(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
             children: [
+              if (offen.isNotEmpty) ...[
+                _FertigwareNachtragen(offen: offen),
+                const SizedBox(height: 12),
+              ],
               for (var i = 0; i < 5; i++)
                 ..._tagAbschnitt(
                   tagPlus(montag, i),
@@ -413,6 +432,94 @@ class _ProduktionZeile extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Erfassungen, denen die Fertigware noch fehlt — oben über der Woche,
+/// egal welche Woche gewählt ist: Nachgetragen wird meist am Folgetag.
+class _FertigwareNachtragen extends ConsumerWidget {
+  const _FertigwareNachtragen({required this.offen});
+
+  final List<OffeneFertigware> offen;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final grau = theme.colorScheme.onSurfaceVariant;
+    final zahlen = theme.textTheme.bodyMedium?.copyWith(
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+
+    Future<void> nachtragen(OffeneFertigware o) async {
+      final geaendert = await ProductionEntryDialog.show(
+        context,
+        o.eintrag.productId,
+        existing: o.eintrag,
+      );
+      if (geaendert) {
+        ref
+          ..invalidate(offeneFertigwareProvider)
+          ..invalidate(productionHistoryProvider(o.eintrag.productId));
+      }
+    }
+
+    return Bereich(
+      key: const ValueKey('fertigware-nachtragen'),
+      titel: 'Fertigware nachtragen',
+      icon: Icons.scale_outlined,
+      untertitel: '${offen.length} '
+          '${offen.length == 1 ? 'Produktion' : 'Produktionen'} — '
+          'erst mit der Fertigware zählt die Ausbeute',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final o in offen)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 90,
+                    child: Text(_datum(o.eintrag.datum), style: zahlen),
+                  ),
+                  SizedBox(
+                    width: 64,
+                    child: Text(
+                      o.artikelNummer,
+                      style: zahlen?.copyWith(color: grau),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      o.artikelName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    '${Format.kg(o.eintrag.kgRohware ?? 0)} Rohware',
+                    style: zahlen?.copyWith(color: grau),
+                  ),
+                  const SizedBox(width: 12),
+                  FilledButton.tonalIcon(
+                    key: ValueKey('nachtragen-${o.eintrag.id}'),
+                    onPressed: () => nachtragen(o),
+                    icon: const Icon(Icons.edit_note, size: 18),
+                    label: const Text('Nachtragen'),
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }

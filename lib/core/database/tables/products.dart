@@ -229,6 +229,19 @@ class Products extends Table {
   /// 'gezaehlt' | 'gewogen' | 'egalisiert'.
   TextColumn get abgabeart => text().nullable()();
 
+  // ── Erfassung ──────────────────────────────────────────────────────────
+
+  /// Wo die Linie nach dem Auflegen endet — was die Erfassung als drittes
+  /// Zeitfeld zeigt: `vpk` (oder null) „Ende VPK", `abkuehlen`
+  /// „Ende Abkühlen" (etwa wenn nach dem Froster noch geschnitten,
+  /// geschockt oder gekocht wird). Siehe `LinienEnde`.
+  TextColumn get linienEnde => text().nullable()();
+
+  /// Die Fertigware steht erst später fest (z. B. nach dem Kochen im
+  /// Beutel und Auszeichnen am Folgetag). Am Produktionstag reichen
+  /// Rohware und Zeiten; die Fertigware wird nachgetragen. null: nein.
+  BoolColumn get fertigwareFolgt => boolean().nullable()();
+
   // ── Sync-Felder (in allen Tabellen identisch) ─────────────────────────
 
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();

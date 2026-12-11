@@ -62,8 +62,10 @@ class ErfassungsErgebnis {
         // geplante Rohware als gewogene ein.
         ...dateiKopf(
           DateiArt.ergebnis,
-          version: produktionen.any((p) => p.nurZeiten)
+          version: produktionen.any((p) => p.nurFertigware)
               ? kFormatVersion
+              : produktionen.any((p) => p.nurZeiten)
+              ? kFormatVersionMitKurzErfassung
               : produktionen.any((p) => p.endeVpk != null)
                   ? kFormatVersionMitVpk
                   : hatKettenAenderungen
@@ -162,6 +164,7 @@ class ErfassteProduktion {
     this.kuerzel,
     this.bemerkung,
     this.nurZeiten = false,
+    this.nurFertigware = false,
   });
 
   /// Der Auftrag (Wurzel der Kette) aus dem Paket.
@@ -195,6 +198,11 @@ class ErfassteProduktion {
   /// zählen. [rohKg] ist dann die geplante Rohware — gewogen wurde nichts,
   /// und der Planer trägt sie nicht als Rohware ein.
   final bool nurZeiten;
+
+  /// Nachtrag: nur [fertigKg] zu einer Produktion, die im Planer schon
+  /// erfasst ist ([ErfassungsArt.fertigwareNachtragen]). [produktionId] ist
+  /// dann die Erfassung im Planer; [rohKg] die dort erfasste Rohware.
+  final bool nurFertigware;
 
   /// Die Notiz, wie sie im Planer an der Produktion steht: Bemerkung,
   /// Charge und wer erfasst hat.
@@ -230,6 +238,7 @@ class ErfassteProduktion {
         if (kuerzel != null) 'kuerzel': kuerzel,
         if (bemerkung != null) 'bemerkung': bemerkung,
         if (nurZeiten) 'nurZeiten': true,
+        if (nurFertigware) 'nurFertigware': true,
         'erfasstAm': erfasstAm.toIso8601String(),
       };
 
@@ -251,6 +260,7 @@ class ErfassteProduktion {
       bemerkung: jsonTextOder(j, 'bemerkung'),
       erfasstAm: jsonZeitpunkt(j, 'erfasstAm', wo),
       nurZeiten: j['nurZeiten'] == true,
+      nurFertigware: j['nurFertigware'] == true,
     );
   }
 }

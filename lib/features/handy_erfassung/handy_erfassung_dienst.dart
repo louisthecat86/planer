@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/constants/abteilungen.dart';
 import '../../core/constants/entwicklung.dart';
+import '../../core/constants/linien_ende.dart';
 import '../../core/constants/parameter_namen.dart';
 import '../../core/database/database.dart';
 import '../../core/services/artikel_fotos.dart';
@@ -14,6 +15,7 @@ import '../../core/services/produktion_erfassen_service.dart';
 import '../../core/services/prozesskette_service.dart';
 import '../../core/utils/krypto.dart';
 import '../entwicklung/daten/dateien.dart';
+import '../erfassung/fertigware_offen.dart';
 import '../erfassung/geplante_produktion.dart';
 import '../whiteboard/whiteboard_provider.dart' show leistungAusProduktionen;
 
@@ -452,6 +454,19 @@ class HandyErfassungDienst {
       for (final liste in geplant.values)
         for (final g in liste) g.task.productId,
     };
+    // Schon erfasst, nur die Fertigware fehlt noch: kommt mit, damit sie
+    // am Handy nachgetragen werden kann.
+    final nachtragen =
+        await offeneFertigwareLaden(_db, heute: jetzt ?? DateTime.now());
+    ids.addAll([for (final o in nachtragen) o.eintrag.productId]);
+    final produkte = {
+      for (final p in await _db.select(_db.products).get()) p.id: p,
+    };
+    String? linienEnde(String artikelId) {
+      final l = LinienEnde.von(produkte[artikelId]);
+      return l == LinienEnde.vpk ? null : l.dbWert;
+    }
+
     bool mit(String artikelId) => !nurGeplante || ids.contains(artikelId);
     final id = const Uuid().v4();
     return ErfassungsPaket(
@@ -484,7 +499,23 @@ class HandyErfassungDienst {
                   : g.pflicht
                       ? ErfassungsArt.voll
                       : ErfassungsArt.nurZeiten,
+              linienEnde: linienEnde(g.task.productId),
+              fertigwareFolgt: fertigwareFolgt(produkte[g.task.productId]),
             ),
+        for (final o in nachtragen)
+          PaketProduktion(
+            id: o.eintrag.id,
+            artikelId: o.eintrag.productId,
+            artikelnummer: o.artikelNummer,
+            artikel: o.artikelName,
+            datum: _tag(o.eintrag.datum),
+            abteilung: '',
+            abteilungName: 'Fertigware nachtragen',
+            rohKg: o.eintrag.kgRohware ?? 0,
+            art: ErfassungsArt.fertigwareNachtragen,
+            linienEnde: linienEnde(o.eintrag.productId),
+            fertigwareFolgt: true,
+          ),
       ],
       artikel: [
         for (final a in await _artikel())
@@ -834,6 +865,40 @@ class HandyErfassungDienst {
             stand: ProduktionStand.artikelFehlt,
             artikel: artikel,
             hinweis: 'Den Artikel gibt es im Planer nicht mehr.',
+          ),
+        );
+        continue;
+      }
+      // Nachtrag der Fertigware: Die Erfassung muss es noch geben.
+      if (e.nurFertigware) {
+        final alt = await (_db.select(_db.productionHistory)
+              ..where((h) => h.id.equals(e.produktionId))
+              ..where((h) => h.deletedAt.isNull()))
+            .getSingleOrNull();
+        final fertig = e.fertigKg;
+        final roh = alt?.kgRohware;
+        final fehler = alt == null
+            ? 'Die Erfassung, zu der die Fertigware gehört, gibt es im '
+                'Planer nicht mehr.'
+            : fertig == null || fertig <= 0
+                ? 'Nachtrag ohne Fertigware.'
+                : roh != null && fertig > roh
+                    ? 'Mehr Fertigware als Rohware geht nicht — bitte prüfen.'
+                    : null;
+        produktionen.add(
+          ProduktionVorschau(
+            erfasst: e,
+            stand: fehler != null
+                ? ProduktionStand.fehlerhaft
+                : alt!.kgFertigware == null
+                    ? ProduktionStand.neu
+                    : ProduktionStand.schonErfasst,
+            artikel: artikel,
+            hinweis: fehler ??
+                (alt!.kgFertigware == null
+                    ? null
+                    : 'Die Fertigware ist schon eingetragen — anhaken '
+                        'überschreibt sie.'),
           ),
         );
         continue;
@@ -1354,6 +1419,16 @@ class HandyErfassungDienst {
       for (final x in produktionen) {
         if (!x.moeglich) continue;
         final e = x.erfasst;
+        if (e.nurFertigware) {
+          await ProduktionErfassenService.fertigwareNachtragen(
+            db: _db,
+            historieId: e.produktionId,
+            kgFertigware: e.fertigKg!,
+            notiz: e.notiz,
+          );
+          p++;
+          continue;
+        }
         if (e.nurZeiten) {
           await ProduktionErfassenService.speichereZeiten(
             db: _db,

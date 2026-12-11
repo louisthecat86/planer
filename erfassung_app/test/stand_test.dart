@@ -925,6 +925,84 @@ void main() {
       );
       // Ein älterer Planer liest sie nicht, statt die geplante Rohware als
       // gewogene einzutragen.
+      expect(
+        (jsonDecode(text) as Map)['version'],
+        kFormatVersionMitKurzErfassung,
+      );
+    });
+  });
+
+  group('Fertigware nachtragen', () {
+    ErfassungsPaket paket() => ErfassungsPaket(
+          id: 'paket-nachtrag',
+          erstellt: DateTime(2026, 12, 11, 6),
+          von: DateTime(2026, 12, 11),
+          bis: DateTime(2026, 12, 11),
+          produktionen: [
+            PaketProduktion(
+              id: 'h1',
+              artikelId: 'a1',
+              artikelnummer: '4711',
+              artikel: 'Rinderrouladen',
+              datum: DateTime(2026, 12, 10),
+              abteilung: '',
+              abteilungName: 'Fertigware nachtragen',
+              rohKg: 400,
+              art: ErfassungsArt.fertigwareNachtragen,
+              linienEnde: 'abkuehlen',
+              fertigwareFolgt: true,
+            ),
+            PaketProduktion(
+              id: 't2',
+              artikelId: 'a1',
+              artikelnummer: '4711',
+              artikel: 'Rinderrouladen',
+              datum: DateTime(2026, 12, 11),
+              abteilung: 'bratstrasse',
+              abteilungName: 'Bratstraße',
+              rohKg: 400,
+              linienEnde: 'abkuehlen',
+              fertigwareFolgt: true,
+            ),
+          ],
+        );
+
+    test('Art, Ende der Linie und „folgt" gehen hin und zurück', () {
+      final p = ErfassungsPaket.ausText(paket().alsText()).produktionen;
+      expect(p.first.nachtragen, isTrue);
+      expect(p.first.linienEndeText, 'Ende Abkühlen');
+      expect(p.last.art, ErfassungsArt.voll);
+      expect(p.last.fertigwareFolgt, isTrue);
+      expect(beispielPaket().produktionen.first.linienEndeText, 'Ende VPK');
+    });
+
+    test('eigene Liste, nach dem Nachtrag erfasst — als Fassung 6', () {
+      final s = Erfassungsstand()..paketOeffnen(paket());
+      var u = s.uebersicht(DateTime(2026, 12, 11, 7));
+      expect([for (final e in u.nachtragen) e.id], ['h1']);
+      expect([for (final e in u.offen) e.id], ['t2']);
+
+      s.produktionErfassen(
+        ErfassteProduktion(
+          produktionId: 'h1',
+          artikelId: 'a1',
+          artikel: 'Rinderrouladen',
+          datum: DateTime(2026, 12, 10),
+          rohKg: 400,
+          fertigKg: 330,
+          erfasstAm: DateTime(2026, 12, 11, 7),
+          nurFertigware: true,
+        ),
+      );
+      u = s.uebersicht(DateTime(2026, 12, 11, 7));
+      expect(u.nachtragen, isEmpty);
+      expect([for (final e in u.erfasst) e.id], ['h1']);
+
+      final text = s.ergebnis(DateTime(2026, 12, 11, 8))!.alsText();
+      expect(
+        ErfassungsErgebnis.ausText(text).produktionen.single.nurFertigware,
+        isTrue,
+      );
       expect((jsonDecode(text) as Map)['version'], kFormatVersion);
     });
   });

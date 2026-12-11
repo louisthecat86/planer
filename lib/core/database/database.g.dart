@@ -354,6 +354,21 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, Product> {
   late final GeneratedColumn<String> abgabeart = GeneratedColumn<String>(
       'abgabeart', aliasedName, true,
       type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _linienEndeMeta =
+      const VerificationMeta('linienEnde');
+  @override
+  late final GeneratedColumn<String> linienEnde = GeneratedColumn<String>(
+      'linien_ende', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _fertigwareFolgtMeta =
+      const VerificationMeta('fertigwareFolgt');
+  @override
+  late final GeneratedColumn<bool> fertigwareFolgt = GeneratedColumn<bool>(
+      'fertigware_folgt', aliasedName, true,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("fertigware_folgt" IN (0, 1))'));
   static const VerificationMeta _createdAtMeta =
       const VerificationMeta('createdAt');
   @override
@@ -435,6 +450,8 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, Product> {
         packungenProKarton,
         fuellmengeNettoG,
         abgabeart,
+        linienEnde,
+        fertigwareFolgt,
         createdAt,
         updatedAt,
         deletedAt
@@ -775,6 +792,18 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, Product> {
       context.handle(_abgabeartMeta,
           abgabeart.isAcceptableOrUnknown(data['abgabeart']!, _abgabeartMeta));
     }
+    if (data.containsKey('linien_ende')) {
+      context.handle(
+          _linienEndeMeta,
+          linienEnde.isAcceptableOrUnknown(
+              data['linien_ende']!, _linienEndeMeta));
+    }
+    if (data.containsKey('fertigware_folgt')) {
+      context.handle(
+          _fertigwareFolgtMeta,
+          fertigwareFolgt.isAcceptableOrUnknown(
+              data['fertigware_folgt']!, _fertigwareFolgtMeta));
+    }
     if (data.containsKey('created_at')) {
       context.handle(_createdAtMeta,
           createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
@@ -916,6 +945,10 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, Product> {
           DriftSqlType.double, data['${effectivePrefix}fuellmenge_netto_g']),
       abgabeart: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}abgabeart']),
+      linienEnde: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}linien_ende']),
+      fertigwareFolgt: attachedDatabase.typeMapping
+          .read(DriftSqlType.bool, data['${effectivePrefix}fertigware_folgt']),
       createdAt: attachedDatabase.typeMapping
           .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
       updatedAt: attachedDatabase.typeMapping
@@ -1100,6 +1133,17 @@ class Product extends DataClass implements Insertable<Product> {
 
   /// 'gezaehlt' | 'gewogen' | 'egalisiert'.
   final String? abgabeart;
+
+  /// Wo die Linie nach dem Auflegen endet — was die Erfassung als drittes
+  /// Zeitfeld zeigt: `vpk` (oder null) „Ende VPK", `abkuehlen`
+  /// „Ende Abkühlen" (etwa wenn nach dem Froster noch geschnitten,
+  /// geschockt oder gekocht wird). Siehe `LinienEnde`.
+  final String? linienEnde;
+
+  /// Die Fertigware steht erst später fest (z. B. nach dem Kochen im
+  /// Beutel und Auszeichnen am Folgetag). Am Produktionstag reichen
+  /// Rohware und Zeiten; die Fertigware wird nachgetragen. null: nein.
+  final bool? fertigwareFolgt;
   final DateTime createdAt;
   final DateTime updatedAt;
   final DateTime? deletedAt;
@@ -1161,6 +1205,8 @@ class Product extends DataClass implements Insertable<Product> {
       this.packungenProKarton,
       this.fuellmengeNettoG,
       this.abgabeart,
+      this.linienEnde,
+      this.fertigwareFolgt,
       required this.createdAt,
       required this.updatedAt,
       this.deletedAt});
@@ -1333,6 +1379,12 @@ class Product extends DataClass implements Insertable<Product> {
     if (!nullToAbsent || abgabeart != null) {
       map['abgabeart'] = Variable<String>(abgabeart);
     }
+    if (!nullToAbsent || linienEnde != null) {
+      map['linien_ende'] = Variable<String>(linienEnde);
+    }
+    if (!nullToAbsent || fertigwareFolgt != null) {
+      map['fertigware_folgt'] = Variable<bool>(fertigwareFolgt);
+    }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     if (!nullToAbsent || deletedAt != null) {
@@ -1503,6 +1555,12 @@ class Product extends DataClass implements Insertable<Product> {
       abgabeart: abgabeart == null && nullToAbsent
           ? const Value.absent()
           : Value(abgabeart),
+      linienEnde: linienEnde == null && nullToAbsent
+          ? const Value.absent()
+          : Value(linienEnde),
+      fertigwareFolgt: fertigwareFolgt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(fertigwareFolgt),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       deletedAt: deletedAt == null && nullToAbsent
@@ -1584,6 +1642,8 @@ class Product extends DataClass implements Insertable<Product> {
       packungenProKarton: serializer.fromJson<int?>(json['packungenProKarton']),
       fuellmengeNettoG: serializer.fromJson<double?>(json['fuellmengeNettoG']),
       abgabeart: serializer.fromJson<String?>(json['abgabeart']),
+      linienEnde: serializer.fromJson<String?>(json['linienEnde']),
+      fertigwareFolgt: serializer.fromJson<bool?>(json['fertigwareFolgt']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
@@ -1655,6 +1715,8 @@ class Product extends DataClass implements Insertable<Product> {
       'packungenProKarton': serializer.toJson<int?>(packungenProKarton),
       'fuellmengeNettoG': serializer.toJson<double?>(fuellmengeNettoG),
       'abgabeart': serializer.toJson<String?>(abgabeart),
+      'linienEnde': serializer.toJson<String?>(linienEnde),
+      'fertigwareFolgt': serializer.toJson<bool?>(fertigwareFolgt),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'deletedAt': serializer.toJson<DateTime?>(deletedAt),
@@ -1719,6 +1781,8 @@ class Product extends DataClass implements Insertable<Product> {
           Value<int?> packungenProKarton = const Value.absent(),
           Value<double?> fuellmengeNettoG = const Value.absent(),
           Value<String?> abgabeart = const Value.absent(),
+          Value<String?> linienEnde = const Value.absent(),
+          Value<bool?> fertigwareFolgt = const Value.absent(),
           DateTime? createdAt,
           DateTime? updatedAt,
           Value<DateTime?> deletedAt = const Value.absent()}) =>
@@ -1839,6 +1903,10 @@ class Product extends DataClass implements Insertable<Product> {
             ? fuellmengeNettoG.value
             : this.fuellmengeNettoG,
         abgabeart: abgabeart.present ? abgabeart.value : this.abgabeart,
+        linienEnde: linienEnde.present ? linienEnde.value : this.linienEnde,
+        fertigwareFolgt: fertigwareFolgt.present
+            ? fertigwareFolgt.value
+            : this.fertigwareFolgt,
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
         deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
@@ -1987,6 +2055,11 @@ class Product extends DataClass implements Insertable<Product> {
           ? data.fuellmengeNettoG.value
           : this.fuellmengeNettoG,
       abgabeart: data.abgabeart.present ? data.abgabeart.value : this.abgabeart,
+      linienEnde:
+          data.linienEnde.present ? data.linienEnde.value : this.linienEnde,
+      fertigwareFolgt: data.fertigwareFolgt.present
+          ? data.fertigwareFolgt.value
+          : this.fertigwareFolgt,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
@@ -2053,6 +2126,8 @@ class Product extends DataClass implements Insertable<Product> {
           ..write('packungenProKarton: $packungenProKarton, ')
           ..write('fuellmengeNettoG: $fuellmengeNettoG, ')
           ..write('abgabeart: $abgabeart, ')
+          ..write('linienEnde: $linienEnde, ')
+          ..write('fertigwareFolgt: $fertigwareFolgt, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt')
@@ -2119,6 +2194,8 @@ class Product extends DataClass implements Insertable<Product> {
         packungenProKarton,
         fuellmengeNettoG,
         abgabeart,
+        linienEnde,
+        fertigwareFolgt,
         createdAt,
         updatedAt,
         deletedAt
@@ -2184,6 +2261,8 @@ class Product extends DataClass implements Insertable<Product> {
           other.packungenProKarton == this.packungenProKarton &&
           other.fuellmengeNettoG == this.fuellmengeNettoG &&
           other.abgabeart == this.abgabeart &&
+          other.linienEnde == this.linienEnde &&
+          other.fertigwareFolgt == this.fertigwareFolgt &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.deletedAt == this.deletedAt);
@@ -2247,6 +2326,8 @@ class ProductsCompanion extends UpdateCompanion<Product> {
   final Value<int?> packungenProKarton;
   final Value<double?> fuellmengeNettoG;
   final Value<String?> abgabeart;
+  final Value<String?> linienEnde;
+  final Value<bool?> fertigwareFolgt;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<DateTime?> deletedAt;
@@ -2309,6 +2390,8 @@ class ProductsCompanion extends UpdateCompanion<Product> {
     this.packungenProKarton = const Value.absent(),
     this.fuellmengeNettoG = const Value.absent(),
     this.abgabeart = const Value.absent(),
+    this.linienEnde = const Value.absent(),
+    this.fertigwareFolgt = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
@@ -2372,6 +2455,8 @@ class ProductsCompanion extends UpdateCompanion<Product> {
     this.packungenProKarton = const Value.absent(),
     this.fuellmengeNettoG = const Value.absent(),
     this.abgabeart = const Value.absent(),
+    this.linienEnde = const Value.absent(),
+    this.fertigwareFolgt = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
@@ -2437,6 +2522,8 @@ class ProductsCompanion extends UpdateCompanion<Product> {
     Expression<int>? packungenProKarton,
     Expression<double>? fuellmengeNettoG,
     Expression<String>? abgabeart,
+    Expression<String>? linienEnde,
+    Expression<bool>? fertigwareFolgt,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<DateTime>? deletedAt,
@@ -2509,6 +2596,8 @@ class ProductsCompanion extends UpdateCompanion<Product> {
         'packungen_pro_karton': packungenProKarton,
       if (fuellmengeNettoG != null) 'fuellmenge_netto_g': fuellmengeNettoG,
       if (abgabeart != null) 'abgabeart': abgabeart,
+      if (linienEnde != null) 'linien_ende': linienEnde,
+      if (fertigwareFolgt != null) 'fertigware_folgt': fertigwareFolgt,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deletedAt != null) 'deleted_at': deletedAt,
@@ -2574,6 +2663,8 @@ class ProductsCompanion extends UpdateCompanion<Product> {
       Value<int?>? packungenProKarton,
       Value<double?>? fuellmengeNettoG,
       Value<String?>? abgabeart,
+      Value<String?>? linienEnde,
+      Value<bool?>? fertigwareFolgt,
       Value<DateTime>? createdAt,
       Value<DateTime>? updatedAt,
       Value<DateTime?>? deletedAt,
@@ -2642,6 +2733,8 @@ class ProductsCompanion extends UpdateCompanion<Product> {
       packungenProKarton: packungenProKarton ?? this.packungenProKarton,
       fuellmengeNettoG: fuellmengeNettoG ?? this.fuellmengeNettoG,
       abgabeart: abgabeart ?? this.abgabeart,
+      linienEnde: linienEnde ?? this.linienEnde,
+      fertigwareFolgt: fertigwareFolgt ?? this.fertigwareFolgt,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,
@@ -2830,6 +2923,12 @@ class ProductsCompanion extends UpdateCompanion<Product> {
     if (abgabeart.present) {
       map['abgabeart'] = Variable<String>(abgabeart.value);
     }
+    if (linienEnde.present) {
+      map['linien_ende'] = Variable<String>(linienEnde.value);
+    }
+    if (fertigwareFolgt.present) {
+      map['fertigware_folgt'] = Variable<bool>(fertigwareFolgt.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -2905,6 +3004,8 @@ class ProductsCompanion extends UpdateCompanion<Product> {
           ..write('packungenProKarton: $packungenProKarton, ')
           ..write('fuellmengeNettoG: $fuellmengeNettoG, ')
           ..write('abgabeart: $abgabeart, ')
+          ..write('linienEnde: $linienEnde, ')
+          ..write('fertigwareFolgt: $fertigwareFolgt, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
@@ -20935,6 +21036,8 @@ typedef $$ProductsTableCreateCompanionBuilder = ProductsCompanion Function({
   Value<int?> packungenProKarton,
   Value<double?> fuellmengeNettoG,
   Value<String?> abgabeart,
+  Value<String?> linienEnde,
+  Value<bool?> fertigwareFolgt,
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
   Value<DateTime?> deletedAt,
@@ -20998,6 +21101,8 @@ typedef $$ProductsTableUpdateCompanionBuilder = ProductsCompanion Function({
   Value<int?> packungenProKarton,
   Value<double?> fuellmengeNettoG,
   Value<String?> abgabeart,
+  Value<String?> linienEnde,
+  Value<bool?> fertigwareFolgt,
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
   Value<DateTime?> deletedAt,
@@ -21267,6 +21372,13 @@ class $$ProductsTableFilterComposer
 
   ColumnFilters<String> get abgabeart => $composableBuilder(
       column: $table.abgabeart, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get linienEnde => $composableBuilder(
+      column: $table.linienEnde, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get fertigwareFolgt => $composableBuilder(
+      column: $table.fertigwareFolgt,
+      builder: (column) => ColumnFilters(column));
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
       column: $table.createdAt, builder: (column) => ColumnFilters(column));
@@ -21561,6 +21673,13 @@ class $$ProductsTableOrderingComposer
   ColumnOrderings<String> get abgabeart => $composableBuilder(
       column: $table.abgabeart, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<String> get linienEnde => $composableBuilder(
+      column: $table.linienEnde, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get fertigwareFolgt => $composableBuilder(
+      column: $table.fertigwareFolgt,
+      builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
       column: $table.createdAt, builder: (column) => ColumnOrderings(column));
 
@@ -21751,6 +21870,12 @@ class $$ProductsTableAnnotationComposer
   GeneratedColumn<String> get abgabeart =>
       $composableBuilder(column: $table.abgabeart, builder: (column) => column);
 
+  GeneratedColumn<String> get linienEnde => $composableBuilder(
+      column: $table.linienEnde, builder: (column) => column);
+
+  GeneratedColumn<bool> get fertigwareFolgt => $composableBuilder(
+      column: $table.fertigwareFolgt, builder: (column) => column);
+
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 
@@ -21908,6 +22033,8 @@ class $$ProductsTableTableManager extends RootTableManager<
             Value<int?> packungenProKarton = const Value.absent(),
             Value<double?> fuellmengeNettoG = const Value.absent(),
             Value<String?> abgabeart = const Value.absent(),
+            Value<String?> linienEnde = const Value.absent(),
+            Value<bool?> fertigwareFolgt = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
             Value<DateTime> updatedAt = const Value.absent(),
             Value<DateTime?> deletedAt = const Value.absent(),
@@ -21971,6 +22098,8 @@ class $$ProductsTableTableManager extends RootTableManager<
             packungenProKarton: packungenProKarton,
             fuellmengeNettoG: fuellmengeNettoG,
             abgabeart: abgabeart,
+            linienEnde: linienEnde,
+            fertigwareFolgt: fertigwareFolgt,
             createdAt: createdAt,
             updatedAt: updatedAt,
             deletedAt: deletedAt,
@@ -22034,6 +22163,8 @@ class $$ProductsTableTableManager extends RootTableManager<
             Value<int?> packungenProKarton = const Value.absent(),
             Value<double?> fuellmengeNettoG = const Value.absent(),
             Value<String?> abgabeart = const Value.absent(),
+            Value<String?> linienEnde = const Value.absent(),
+            Value<bool?> fertigwareFolgt = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
             Value<DateTime> updatedAt = const Value.absent(),
             Value<DateTime?> deletedAt = const Value.absent(),
@@ -22097,6 +22228,8 @@ class $$ProductsTableTableManager extends RootTableManager<
             packungenProKarton: packungenProKarton,
             fuellmengeNettoG: fuellmengeNettoG,
             abgabeart: abgabeart,
+            linienEnde: linienEnde,
+            fertigwareFolgt: fertigwareFolgt,
             createdAt: createdAt,
             updatedAt: updatedAt,
             deletedAt: deletedAt,

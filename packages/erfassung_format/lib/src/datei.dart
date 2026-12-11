@@ -13,7 +13,11 @@ const String kFormatName = 'planer-erfassung';
 ///     entfernen
 /// 4 → eine Produktion kann das Ende an der Verpackung tragen
 /// 5 → eine Produktion kann eine Kurz-Erfassung sein (nur Zeiten)
-const int kFormatVersion = 5;
+/// 6 → eine Produktion kann ein Nachtrag der Fertigware sein
+const int kFormatVersion = 6;
+
+/// Die Fassung mit Kurz-Erfassung, aber ohne Nachtrag der Fertigware.
+const int kFormatVersionMitKurzErfassung = 5;
 
 /// Die Fassung mit dem Ende an der Verpackung, aber ohne Kurz-Erfassung.
 const int kFormatVersionMitVpk = 4;

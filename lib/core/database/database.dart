@@ -80,7 +80,7 @@ class AppDatabase extends _$AppDatabase {
   /// Konstruktor für Tests — erlaubt Injection eines In-Memory-Executors.
 
   @override
-  int get schemaVersion => 43;
+  int get schemaVersion => 44;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -646,6 +646,16 @@ class AppDatabase extends _$AppDatabase {
               'ende_vpk',
               'TEXT',
             );
+          }
+          if (from < 44) {
+            // Erfassung je Artikel: wo die Linie endet und ob die
+            // Fertigware später nachgetragen wird.
+            await _addColumnIfNotExists('products', 'linien_ende', 'TEXT');
+            await _addColumnIfNotExists(
+              'products',
+              'fertigware_folgt',
+              'INTEGER',
+            ); // bool in SQLite
           }
         },
         beforeOpen: (details) async {

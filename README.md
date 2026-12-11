@@ -765,6 +765,32 @@ in der App hinterlegt. Die eingebaute Beispielvorlage enthält keine
 Firmenangaben. Auch Formblattnummer, Namen und Stand für Kopf und Fuß des
 Projektberichts trägt jeder selbst ein.
 
+## Artikel, die nach der Linie weiterlaufen
+
+Manche Artikel werden an der Bratstraße gebraten, im Froster
+heruntergekühlt und danach außerhalb der Linie weiterverarbeitet:
+geschnitten und geschockt, oder verpackt und im Beutel gekocht und erst am
+Folgetag ausgezeichnet. Dafür gibt es am Artikel (Bearbeiten → Erfassung)
+zwei Einstellungen:
+
+- **Ende der Linie:** „Ende VPK" (Standard) oder „Ende Abkühlen". Gemessen
+  wird immer dasselbe — wie lange die Linie nach dem Auflegen noch belegt
+  ist (Nachlauf) —, nur das Feld heißt passend. Die Schritte danach
+  (Schneiden, Schocken, Kochen, Auszeichnen) stehen als eigene Schritte in
+  der Prozesskette und im Board.
+- **Fertigware steht erst später fest:** Am Produktionstag reichen Rohware
+  und Zeiten; die Produktion gilt als erfasst. Bis die Fertigware
+  nachgetragen ist, steht sie in der Produktionserfassung oben unter
+  „Fertigware nachtragen" (die letzten 30 Tage). Leistung und Zeiten
+  zählen sofort, Ausbeute und Einmessen erst mit der Fertigware.
+
+Auf dem Handy heißt das dritte Zeitfeld genauso, und die Fertigware ist
+als „folgt später" markiert. Was im Planer noch auf die Fertigware wartet,
+geht mit jedem Paket aufs Handy und steht dort unter „Fertigware
+nachtragen": nur die ausgezeichnete Menge eintragen. Beim Einlesen trägt
+der Planer sie in die vorhandene Erfassung ein — keine zweite Zeile.
+Ein Ergebnis mit Nachtrag hat Fassung 6 des Formats.
+
 ## Einmessen
 
 Ein Artikel muss nicht für immer erfasst werden. Sobald seine Werte stehen,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/constants/linien_ende.dart';
 import '../../core/database/database.dart';
 import '../../core/providers/database_provider.dart';
 import '../../core/services/auto_backup_trigger.dart';
@@ -14,7 +15,8 @@ import '../../core/utils/fehler_text.dart';
 import '../../core/utils/format.dart';
 import '../../core/utils/sheet_utils.dart';
 import '../../core/utils/zeit.dart';
-import 'article_detail_providers.dart' show productionHistoryProvider;
+import 'article_detail_providers.dart'
+    show productProvider, productionHistoryProvider;
 
 /// Das EINE Formular, mit dem Produktionen erfasst werden — aus dem
 /// Artikel heraus genauso wie aus der Produktionserfassung der Woche.
@@ -296,6 +298,11 @@ class _ProductionEntryDialogState
     final colors = theme.colorScheme;
     final k = _kennzahlen;
     final fertig = _fertig;
+    // Wie der Artikel erfasst wird: Name des dritten Zeitfelds, Fertigware
+    // später.
+    final artikel = ref.watch(productProvider(widget.productId)).valueOrNull;
+    final linienEnde = LinienEnde.von(artikel);
+    final folgt = fertigwareFolgt(artikel);
 
     return DraggableScrollableSheet(
       initialChildSize: 0.85,
@@ -393,8 +400,9 @@ class _ProductionEntryDialogState
                   Expanded(
                     child: TextField(
                       controller: _fertigController,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Fertigware (kg)',
+                        helperText: folgt ? 'Folgt — später nachtragen' : null,
                       ),
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
@@ -436,8 +444,8 @@ class _ProductionEntryDialogState
                   Expanded(
                     child: TextField(
                       controller: _vpkController,
-                      decoration: const InputDecoration(
-                        labelText: 'Ende VPK',
+                      decoration: InputDecoration(
+                        labelText: linienEnde.bezeichnung,
                         hintText: '09:50',
                       ),
                     ),
@@ -447,7 +455,8 @@ class _ProductionEntryDialogState
               const SizedBox(height: 4),
               Text(
                 'Leistung und Produktionszeit zählen von Start bis Ende '
-                'Auflegen; Ende VPK steht nur in der Historie.',
+                'Auflegen; ${linienEnde.bezeichnung} zählt für den '
+                'Nachlauf.',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
@@ -468,12 +477,21 @@ class _ProductionEntryDialogState
               _Vorschau(kennzahlen: k),
               if (fertig == null || fertig <= 0) ...[
                 const SizedBox(height: 8),
-                const HinweisBox(
-                  'Ohne Fertigware zählt diese Produktion nicht für die '
-                  'Ausbeute, ohne Start und Ende Auflegen nicht für die '
-                  'Leistung.',
-                  art: StatusArt.warnung,
-                ),
+                if (folgt)
+                  const HinweisBox(
+                    'Die Fertigware dieses Artikels steht erst später fest. '
+                    'Die Produktion steht dann unter „Fertigware '
+                    'nachtragen" in der Produktionserfassung — erst mit ihr '
+                    'zählt die Ausbeute.',
+                    art: StatusArt.info,
+                  )
+                else
+                  const HinweisBox(
+                    'Ohne Fertigware zählt diese Produktion nicht für die '
+                    'Ausbeute, ohne Start und Ende Auflegen nicht für die '
+                    'Leistung.',
+                    art: StatusArt.warnung,
+                  ),
               ],
               const SizedBox(height: 20),
 

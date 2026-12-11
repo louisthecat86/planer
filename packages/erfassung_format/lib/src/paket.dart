@@ -159,7 +159,13 @@ enum ErfassungsArt {
 
   /// Nur Zeiten, freiwillig: Der Artikel ist eingemessen. „Gestartet" und
   /// „Aufgelegt fertig" reichen — voll erfassen darf man trotzdem.
-  nurZeiten('zeiten');
+  nurZeiten('zeiten'),
+
+  /// Schon erfasst, nur die Fertigware fehlt noch — sie steht bei diesem
+  /// Artikel erst später fest (etwa nach dem Auszeichnen am Folgetag).
+  /// [PaketProduktion.id] ist dann die Erfassung im Planer, nicht der
+  /// Auftrag; [PaketProduktion.rohKg] die erfasste Rohware.
+  fertigwareNachtragen('nachtragen');
 
   const ErfassungsArt(this.schluessel);
 
@@ -192,6 +198,8 @@ class PaketProduktion {
     this.fleischKg,
     this.fertigKg,
     this.art = ErfassungsArt.voll,
+    this.linienEnde,
+    this.fertigwareFolgt = false,
   });
 
   /// Der Auftrag (Wurzel der Kette) im Planer.
@@ -225,6 +233,21 @@ class PaketProduktion {
   /// Nur „Gestartet" und „Aufgelegt fertig" — freiwillig.
   bool get nurZeiten => art == ErfassungsArt.nurZeiten;
 
+  /// Nur die Fertigware einer schon erfassten Produktion nachtragen.
+  bool get nachtragen => art == ErfassungsArt.fertigwareNachtragen;
+
+  /// Wo die Linie nach dem Auflegen endet: `abkuehlen` — sonst (null) das
+  /// Verpacken. Benennt das dritte Zeitfeld ([linienEndeText]).
+  final String? linienEnde;
+
+  /// Die Fertigware steht bei diesem Artikel erst später fest — sie darf
+  /// leer bleiben und wird nachgetragen.
+  final bool fertigwareFolgt;
+
+  /// Wie das dritte Zeitfeld heißt: „Ende VPK" oder „Ende Abkühlen".
+  String get linienEndeText =>
+      linienEnde == 'abkuehlen' ? 'Ende Abkühlen' : 'Ende VPK';
+
   JsonObjekt toJson() => {
         'id': id,
         'artikelId': artikelId,
@@ -239,6 +262,8 @@ class PaketProduktion {
         if (fleischKg != null) 'fleischKg': fleischKg,
         if (fertigKg != null) 'fertigKg': fertigKg,
         if (art != ErfassungsArt.voll) 'art': art.schluessel,
+        if (linienEnde != null) 'linienEnde': linienEnde,
+        if (fertigwareFolgt) 'fertigwareFolgt': true,
       };
 
   static PaketProduktion ausJson(JsonObjekt j) {
@@ -257,6 +282,8 @@ class PaketProduktion {
       fleischKg: jsonZahlOder(j, 'fleischKg'),
       fertigKg: jsonZahlOder(j, 'fertigKg'),
       art: ErfassungsArt.aus(jsonTextOder(j, 'art')),
+      linienEnde: jsonTextOder(j, 'linienEnde'),
+      fertigwareFolgt: j['fertigwareFolgt'] == true,
     );
   }
 }

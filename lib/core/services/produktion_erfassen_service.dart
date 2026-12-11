@@ -224,4 +224,40 @@ class ProduktionErfassenService {
           ),
         );
   }
+
+  /// Trägt die Fertigware zu der schon erfassten Produktion [historieId]
+  /// nach — für Artikel, deren Fertigware erst später feststeht. Alles
+  /// andere bleibt; Verlust und Kennzahlen werden neu gerechnet. [notiz]
+  /// (etwa „erfasst von AB") kommt mit „Fertigware:" an die Notiz.
+  static Future<void> fertigwareNachtragen({
+    required AppDatabase db,
+    required String historieId,
+    required double kgFertigware,
+    String? notiz,
+  }) async {
+    final h = await (db.select(db.productionHistory)
+          ..where((z) => z.id.equals(historieId)))
+        .getSingleOrNull();
+    final roh = h?.kgRohware;
+    if (h == null || roh == null || roh <= 0) {
+      throw StateError('Die Erfassung $historieId gibt es nicht mehr.');
+    }
+    final n = notiz?.trim();
+    await speichere(
+      db: db,
+      productId: h.productId,
+      datum: h.datum,
+      kgRohware: roh,
+      kgFleischeinwaage: h.kgFleischeinwaage,
+      kgFertigware: kgFertigware,
+      startzeit: h.startzeit,
+      endzeit: h.endzeit,
+      endeVpk: h.endeVpk,
+      notizen: [
+        if (h.notizen case final alt? when alt.trim().isNotEmpty) alt.trim(),
+        if (n != null && n.isNotEmpty) 'Fertigware: $n',
+      ].join(' · '),
+      vorhandeneId: h.id,
+    );
+  }
 }

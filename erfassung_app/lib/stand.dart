@@ -100,13 +100,15 @@ class HeuteEintrag {
 }
 
 /// Die Produktionen fürs Handy sortiert: was läuft, was bis heute offen
-/// ist, was erfasst ist — und was morgen und später geplant ist.
+/// ist, was erfasst ist — und was morgen und später geplant ist. Dazu,
+/// wo nur noch die Fertigware nachzutragen ist.
 typedef HeuteUebersicht = ({
   List<HeuteEintrag> laeuft,
   List<HeuteEintrag> offen,
   List<HeuteEintrag> erfasst,
   List<HeuteEintrag> morgen,
   List<HeuteEintrag> spaeter,
+  List<HeuteEintrag> nachtragen,
 });
 
 /// Was die Erfahrung über die Dauer einer Produktion sagt: [minuten] und
@@ -506,7 +508,14 @@ class Erfassungsstand {
     final erfasst = <HeuteEintrag>[];
     final spaeterMorgen = <HeuteEintrag>[];
     final spaeter = <HeuteEintrag>[];
+    final nachtragen = <HeuteEintrag>[];
     void einordnen(HeuteEintrag e) {
+      // Schon im Planer erfasst, nur die Fertigware fehlt: eigene Liste.
+      if ((e.plan?.nachtragen ?? false) &&
+          e.status != ProduktionsStatus.erfasst) {
+        nachtragen.add(e);
+        return;
+      }
       switch (e.status) {
         case ProduktionsStatus.laeuft:
           laeuft.add(e);
@@ -564,6 +573,7 @@ class Erfassungsstand {
     offen.sort(nachTag);
     spaeterMorgen.sort(nachTag);
     spaeter.sort(nachTag);
+    nachtragen.sort(nachTag);
     erfasst.sort(
       (a, b) => b.erfasst!.erfasstAm.compareTo(a.erfasst!.erfasstAm),
     );
@@ -573,6 +583,7 @@ class Erfassungsstand {
       erfasst: erfasst,
       morgen: spaeterMorgen,
       spaeter: spaeter,
+      nachtragen: nachtragen,
     );
   }
 
