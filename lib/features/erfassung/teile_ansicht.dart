@@ -6,6 +6,7 @@ import '../../core/theme/app_stil.dart';
 import '../../core/ui/bausteine.dart';
 import '../../core/utils/format.dart';
 import '../../core/utils/zeit.dart';
+import '../statistik/kurz_gesagt.dart' show BegriffInfo;
 import 'teile_auswertung.dart';
 
 // Anzeige der Teile einer Produktion: die Kennzahlen je Teil (Artikel und
@@ -79,6 +80,9 @@ class TeileBereich extends StatelessWidget {
         if (a.offen > 0) '${a.offen} offen',
       ].join(' · '),
       innenAbstand: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+      aktionen: const [
+        BegriffInfo(['Leistung', 'Durchlaufzeit', 'Wartezeit']),
+      ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -112,6 +116,8 @@ class TeileBereich extends StatelessWidget {
             style: klein,
           ),
           if (ausfuehrlich) ...[
+            const SizedBox(height: 14),
+            _Zeitstrahlen(auswertung: a),
             const SizedBox(height: 14),
             _Verlauf(auswertung: a, von: von, bisExkl: bisExkl),
           ],
@@ -430,6 +436,9 @@ class TeileDerProduktion extends StatelessWidget {
         ),
       );
     }
+    final strahl = p.durchlaufMinuten == null
+        ? null
+        : TeileZeitstrahl(produktion: p, abschnitte: abschnitte);
     final gesamt = [
       if (p.durchlaufMinuten case final m?) 'Durchlauf ${_min(m)}',
       if (p.anlagenMinuten case final m?) 'an den Anlagen ${_min(m)}',
@@ -454,8 +463,179 @@ class TeileDerProduktion extends StatelessWidget {
               style: zahl?.copyWith(fontWeight: FontWeight.w700),
             ),
           ],
+          if (strahl != null) ...[
+            const SizedBox(height: 6),
+            strahl,
+          ],
         ],
       ),
+    );
+  }
+}
+
+/// Eine Produktion als Zeitstrahl: je erfasstem Teil ein farbiger
+/// Abschnitt (Start bis Ende), dazwischen grau das Warten — so sieht man,
+/// wo die Zeit hängt. Mit [masstab] (Minuten für die ganze Breite) lassen
+/// sich mehrere Strahlen vergleichen.
+class TeileZeitstrahl extends StatelessWidget {
+  const TeileZeitstrahl({
+    super.key,
+    required this.produktion,
+    required this.abschnitte,
+    this.masstab,
+  });
+
+  final ProduktionTeile produktion;
+  final List<Abschnitt> abschnitte;
+  final double? masstab;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final f = AppFarben.von(context);
+    final p = produktion;
+    final gesamt = p.durchlaufMinuten;
+    if (gesamt == null || gesamt <= 0) return const SizedBox.shrink();
+    final farben = [f.info, theme.colorScheme.tertiary, f.ok, f.warnung];
+
+    // Stücke: Teil, Warten, Teil, …
+    final stuecke = <(String, int, Color?)>[];
+    for (var i = 0; i < p.teile.length; i++) {
+      final t = p.teile[i];
+      if (i > 0) {
+        final a = p.teile[i - 1].bisZeitpunkt;
+        final b = t.von;
+        if (a != null && b != null && b.isAfter(a)) {
+          stuecke.add(('Warten', b.difference(a).inMinutes, null));
+        }
+      }
+      final m = t.gesamtMinuten ?? 0;
+      Abschnitt? abschnitt;
+      for (final a in abschnitte) {
+        if (a.nummer == t.nummer) abschnitt = a;
+      }
+      final name =
+          abschnitt == null ? 'Teil ${t.nummer}' : teilTitel(abschnitt);
+      stuecke.add((name, m, farben[i % farben.length]));
+    }
+    final summe = stuecke.fold<int>(0, (s, x) => s + x.$2);
+    if (summe <= 0) return const SizedBox.shrink();
+    final anteil = masstab == null
+        ? 1.0
+        : (gesamt / masstab!).clamp(0.05, 1.0).toDouble();
+
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: FractionallySizedBox(
+        widthFactor: anteil,
+        child: ClipRRect(
+          borderRadius: AppMasse.ecken,
+          child: SizedBox(
+            height: 22,
+            child: Row(
+              key: const ValueKey('teile-zeitstrahl'),
+              children: [
+                for (final (name, m, farbe) in stuecke)
+                  if (m > 0)
+                    Expanded(
+                      flex: m,
+                      child: Tooltip(
+                        message: '$name: ${_min(m)}',
+                        child: Container(
+                          color: farbe ?? theme.colorScheme.surfaceContainerHighest,
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Text(
+                            farbe == null ? 'Warten ${_min(m)}' : _min(m),
+                            maxLines: 1,
+                            overflow: TextOverflow.clip,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: farbe == null
+                                  ? theme.colorScheme.onSurfaceVariant
+                                  : Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Die Zeitstrahlen der letzten vollständigen Produktionen — auf einen
+/// Maßstab, damit man sie vergleichen kann.
+class _Zeitstrahlen extends StatelessWidget {
+  const _Zeitstrahlen({required this.auswertung});
+
+  final TeileAuswertung auswertung;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final grau = theme.colorScheme.onSurfaceVariant;
+    final liste = [
+      for (final p in auswertung.produktionen)
+        if (p.durchlaufMinuten != null) p,
+    ].take(6).toList();
+    if (liste.isEmpty) return const SizedBox.shrink();
+    final masstab = liste
+        .map((p) => p.durchlaufMinuten!.toDouble())
+        .reduce((a, b) => a > b ? a : b);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Wo die Zeit hängt · die letzten ${liste.length} vollständigen '
+          'Produktionen',
+          style: theme.textTheme.titleSmall,
+        ),
+        const SizedBox(height: 2),
+        Text(
+          'Farbig: die Teile an ihren Anlagen, grau: Warten dazwischen. '
+          'Gleicher Maßstab — längere Balken dauerten länger.',
+          style: theme.textTheme.bodySmall?.copyWith(color: grau),
+        ),
+        const SizedBox(height: 8),
+        for (final p in liste)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 92,
+                  child: Text(
+                    Format.datum(p.eintrag.datum),
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+                Expanded(
+                  child: TeileZeitstrahl(
+                    produktion: p,
+                    abschnitte: auswertung.abschnitte,
+                    masstab: masstab,
+                  ),
+                ),
+                SizedBox(
+                  width: 92,
+                  child: Text(
+                    _min(p.durchlaufMinuten),
+                    textAlign: TextAlign.right,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }

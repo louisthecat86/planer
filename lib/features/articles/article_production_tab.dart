@@ -165,6 +165,9 @@ class _KennzahlenCard extends StatelessWidget {
     return Bereich(
       titel: 'Kennzahlen',
       icon: Icons.insights,
+      aktionen: const [
+        BegriffInfo(['Ausbeute', 'Garverlust', 'Leistung']),
+      ],
       innenAbstand: const EdgeInsets.fromLTRB(12, 10, 12, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

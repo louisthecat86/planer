@@ -47,6 +47,7 @@ import '../../core/constants/artikel_merkmale.dart';
 import '../prozessvorlagen/vorlage_waehlen.dart';
 import '../erfassung/einmess_bereich.dart';
 import '../erfassung/teile_ansicht.dart';
+import '../statistik/kurz_gesagt.dart' show BegriffInfo;
 import '../erfassung/teile_auswertung.dart';
 
 // Die Datei war mit 4.750 Zeilen zu groß, um sich darin zurechtzufinden.

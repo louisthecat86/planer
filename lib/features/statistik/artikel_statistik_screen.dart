@@ -19,6 +19,7 @@ import '../erfassung/teile_ansicht.dart';
 import '../erfassung/teile_auswertung.dart';
 import '../whiteboard/whiteboard_provider.dart' show kLetzteProduktionen;
 import 'artikel_statistik_daten.dart';
+import 'kurz_gesagt.dart';
 import 'statistik_daten.dart';
 import 'statistik_ueberblick_daten.dart';
 
@@ -138,6 +139,11 @@ class _Inhalt extends StatelessWidget {
       children: [
         Text(zeitraumText, style: grau),
         const SizedBox(height: 10),
+        // Erst in Worten, was man wissen muss — dann die Zahlen.
+        _Steckbrief(stat: s),
+        const SizedBox(height: 12),
+        _AuffaelligBereich(stat: s),
+        const SizedBox(height: 12),
         _Kopfzahlen(stat: s),
         const SizedBox(height: 12),
         EinmessBereich(
@@ -147,7 +153,6 @@ class _Inhalt extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         _PlanungBereich(stat: s, zeitraum: zeitraum),
-        ..._diagramme(context, s),
         const SizedBox(height: 12),
         _PlanIstBereich(stat: s),
         _TeileStatistik(
@@ -155,9 +160,29 @@ class _Inhalt extends StatelessWidget {
           von: sp.von,
           bisExkl: sp.bisExkl,
         ),
-        const SizedBox(height: 12),
-        _AuffaelligBereich(stat: s),
+        ..._diagramme(context, s),
       ],
+    );
+  }
+}
+
+/// Der Steckbrief: in wenigen Sätzen, was man über den Artikel wissen
+/// muss.
+class _Steckbrief extends ConsumerWidget {
+  const _Steckbrief({required this.stat});
+
+  final ArtikelStatistik stat;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final teile =
+        ref.watch(teileAuswertungProvider(stat.artikel.id)).valueOrNull;
+    final saetze = steckbrief(stat, teile: teile);
+    if (saetze.isEmpty) return const SizedBox.shrink();
+    return KurzGesagt(
+      saetze,
+      key: const ValueKey('artikel-steckbrief'),
+      titel: 'Steckbrief',
     );
   }
 }
@@ -510,9 +535,10 @@ class _PlanungBereich extends ConsumerWidget {
       );
     }
 
-    return Bereich(
+    return StatistikBereich(
       titel: 'Planung und Wirklichkeit',
       icon: Icons.compare_arrows,
+      begriffe: const ['Ausbeute', 'Leistung', 'Leistungsdaten'],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -557,9 +583,14 @@ class _PlanIstBereich extends StatelessWidget {
             if (menge == null && zeit == null)
               'Zu den Erfassungen fehlen Plan oder Ist',
           ].join(' · ');
-    return Bereich(
+    final kurz = kurzPlanIst(pi);
+    return StatistikBereich(
       titel: 'Plan gegen Ist',
       icon: Icons.rule,
+      kurz: kurz,
+      begriffe: const ['Mengentreue', 'Zeittreue'],
+      zuklappbar: kurz.isNotEmpty,
+      anfangsZu: kurz.isNotEmpty,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -637,7 +668,7 @@ class _AuffaelligBereich extends StatelessWidget {
           StatusArt.info,
         ),
     ];
-    return Bereich(
+    return StatistikBereich(
       titel: 'Auffälligkeiten',
       icon: Icons.fact_check_outlined,
       child: punkte.isEmpty
@@ -674,12 +705,21 @@ List<Widget> _diagramme(BuildContext context, ArtikelStatistik s) {
   final leistung = s.leistung;
   final karten = <Widget>[
     if (s.ausbeuteVerlauf.isNotEmpty)
-      Bereich(
+      StatistikBereich(
         titel: 'Ausbeute je Produktion',
         icon: Icons.percent,
         untertitel: planung == null
             ? null
             : 'Linie: womit die Planung rechnet, Fläche: ±2 Punkte',
+        kurz: _kurzVerlauf(
+          s.ausbeuteVerlauf,
+          bezug: planung?.mittel,
+          band: kAusbeuteAbweichung,
+          text: (w) => Format.prozent(w),
+          bezugName: 'die Planung',
+        ),
+        begriffe: const ['Ausbeute'],
+        zuklappbar: true,
         child: _Verlauf(
           punkte: [
             for (final p in s.ausbeuteVerlauf)
@@ -694,25 +734,43 @@ List<Widget> _diagramme(BuildContext context, ArtikelStatistik s) {
         ),
       ),
     if (s.leistungVerlauf.isNotEmpty)
-      Bereich(
+      StatistikBereich(
         titel: 'Leistung je Produktion',
         icon: Icons.speed,
         untertitel: soll != null
-            ? 'kg Rohware/h — Linie: hinterlegt'
-            : 'kg Rohware/h — Linie: Ø gemessen',
+            ? 'kg Rohware/h — Linie: hinterlegt, Fläche: ±20 %'
+            : 'kg Rohware/h — Linie: Ø gemessen, Fläche: ±20 %',
+        kurz: _kurzVerlauf(
+          s.leistungVerlauf,
+          bezug: soll ?? leistung?.mittel,
+          band: (soll ?? leistung?.mittel ?? 0) * kLeistungAbweichung,
+          text: (w) => '${Format.zahl(w, nachkomma: 0)} kg/h',
+          bezugName: soll != null ? 'die Leistungsdaten' : 'der Schnitt',
+        ),
+        begriffe: const ['Leistung', 'Leistungsdaten'],
+        zuklappbar: true,
         child: _Verlauf(
           punkte: s.leistungVerlauf,
           farbe: theme.colorScheme.tertiary,
           bezug: soll ?? leistung?.mittel,
+          band: (soll ?? leistung?.mittel ?? 0) * kLeistungAbweichung,
           wertText: (w) => '${Format.zahl(w, nachkomma: 0)} kg/h',
           achsenText: (w) => Format.zahl(w, nachkomma: 0),
         ),
       ),
     if (s.mengeVerlauf.isNotEmpty)
-      Bereich(
+      StatistikBereich(
         titel: 'Rohware je Produktion',
         icon: Icons.scale_outlined,
         untertitel: 'Linie: Ø je Produktion',
+        kurz: _kurzVerlauf(
+          s.mengeVerlauf,
+          bezug: s.mengeVerlauf.fold<double>(0, (x, p) => x + p.wert) /
+              s.mengeVerlauf.length,
+          text: Format.kg,
+          bezugName: 'der Schnitt',
+        ),
+        zuklappbar: true,
         child: _Verlauf(
           punkte: s.mengeVerlauf,
           farbe: theme.colorScheme.secondary,
@@ -726,9 +784,11 @@ List<Widget> _diagramme(BuildContext context, ArtikelStatistik s) {
       ),
     // Monate erst, wenn es mehrere gibt — sonst sagt es nichts.
     if (s.mengeJeMonat.length >= 3)
-      Bereich(
+      StatistikBereich(
         titel: 'Rohware je Monat',
         icon: Icons.bar_chart,
+        kurz: _kurzMonate(s.mengeJeMonat),
+        zuklappbar: true,
         child: _Verlauf(
           punkte: [
             for (final m in s.mengeJeMonat) (datum: m.monat, wert: m.rohKg),
@@ -775,6 +835,56 @@ List<Widget> _diagramme(BuildContext context, ArtikelStatistik s) {
         );
       },
     ),
+  ];
+}
+
+/// „Kurz gesagt" zu einem Verlauf: die letzte Produktion gegen [bezug],
+/// wie viele außerhalb von [band] lagen.
+List<String> _kurzVerlauf(
+  List<ArtikelPunkt> punkte, {
+  required double? bezug,
+  required String Function(double) text,
+  required String bezugName,
+  double? band,
+}) {
+  if (punkte.isEmpty) return const [];
+  final letzte = punkte.last;
+  final b = bezug;
+  final saetze = <String>[];
+  if (b == null) {
+    saetze.add(
+      'Zuletzt ${text(letzte.wert)} am ${Format.datumKurz(letzte.datum)}.',
+    );
+    return saetze;
+  }
+  final bnd = band;
+  final draussen = bnd == null
+      ? 0
+      : punkte.where((p) => (p.wert - b).abs() > bnd).length;
+  final letzteDraussen = bnd != null && (letzte.wert - b).abs() > bnd;
+  saetze.add(
+    'Zuletzt ${text(letzte.wert)} am ${Format.datumKurz(letzte.datum)} — '
+    '${letzteDraussen ? (letzte.wert > b ? 'deutlich über' : 'deutlich unter') : 'nah an'} '
+    '$bezugName (${text(b)}).',
+  );
+  if (bnd != null) {
+    saetze.add(
+      draussen == 0
+          ? 'Alle ${punkte.length} Produktionen lagen im üblichen Rahmen.'
+          : '$draussen von ${punkte.length} Produktionen lagen außerhalb '
+              'des üblichen Rahmens (rot markiert).',
+    );
+  }
+  return saetze;
+}
+
+/// „Kurz gesagt" zur Rohware je Monat.
+List<String> _kurzMonate(List<({DateTime monat, double rohKg})> monate) {
+  if (monate.isEmpty) return const [];
+  final max = monate.reduce((a, b) => b.rohKg > a.rohKg ? b : a);
+  String m(DateTime d) => '${Format.monate[d.month - 1]} ${d.year}';
+  return [
+    'Am meisten Rohware im ${m(max.monat)}: ${Format.kg(max.rohKg)}.',
   ];
 }
 
@@ -848,6 +958,15 @@ class _Verlauf extends StatelessWidget {
     if (oben != null && maxY > oben) maxY = oben;
 
     final n = punkte.length;
+    bool draussen(double y) =>
+        b != null && bnd != null && bnd > 0 && (y - b).abs() > bnd;
+    String abstand(double y) {
+      if (b == null) return '';
+      final d = y - b;
+      final teil = '${d >= 0 ? '+' : '−'}${wertText(d.abs())} zur Linie';
+      return draussen(y) ? '\n$teil · außerhalb des Üblichen' : '\n$teil';
+    }
+
     String label(int i) {
       final d = punkte[i].datum;
       return monate
@@ -856,7 +975,7 @@ class _Verlauf extends StatelessWidget {
           : Format.datumKurz(d);
     }
 
-    return SizedBox(
+    final chart = SizedBox(
       height: _hoehe,
       child: LayoutBuilder(
         builder: (context, c) {
@@ -880,13 +999,32 @@ class _Verlauf extends StatelessWidget {
                     color: farbe,
                     barWidth: 2,
                     dotData: FlDotData(
-                      getDotPainter: (spot, prozent, linie, index) =>
-                          FlDotCirclePainter(
-                        radius: 3.5,
-                        color: farben.surface,
-                        strokeWidth: 2,
-                        strokeColor: farbe,
-                      ),
+                      getDotPainter: (spot, prozent, linie, index) {
+                        // Außerhalb des Üblichen: rot gefüllt. Die letzte
+                        // Produktion: größer und gefüllt.
+                        if (draussen(spot.y)) {
+                          return FlDotCirclePainter(
+                            radius: index == n - 1 ? 5.5 : 4.5,
+                            color: farben.error,
+                            strokeWidth: 2,
+                            strokeColor: farben.surface,
+                          );
+                        }
+                        if (index == n - 1) {
+                          return FlDotCirclePainter(
+                            radius: 5.5,
+                            color: farbe,
+                            strokeWidth: 2,
+                            strokeColor: farben.surface,
+                          );
+                        }
+                        return FlDotCirclePainter(
+                          radius: 3.5,
+                          color: farben.surface,
+                          strokeWidth: 2,
+                          strokeColor: farbe,
+                        );
+                      },
                     ),
                     belowBarData: BarAreaData(
                       show: true,
@@ -975,7 +1113,8 @@ class _Verlauf extends StatelessWidget {
                     getTooltipItems: (spots) => [
                       for (final t in spots)
                         LineTooltipItem(
-                          '${label(t.x.round())}\n${wertText(t.y)}',
+                          '${label(t.x.round())}\n${wertText(t.y)}'
+                          '${abstand(t.y)}',
                           TextStyle(
                             color: farben.onInverseSurface,
                             fontSize: 12,
@@ -991,6 +1130,47 @@ class _Verlauf extends StatelessWidget {
           );
         },
       ),
+    );
+    final grau = farben.onSurfaceVariant;
+    Widget punkt(Color c) => Container(
+          width: 9,
+          height: 9,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: c),
+        );
+    final legende = TextStyle(fontSize: 11, color: grau);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        chart,
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 14,
+          runSpacing: 4,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                punkt(farbe),
+                const SizedBox(width: 4),
+                Text('zuletzt', style: legende),
+              ],
+            ),
+            if (b != null && bnd != null && bnd > 0)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  punkt(farben.error),
+                  const SizedBox(width: 4),
+                  Text('außerhalb des Üblichen', style: legende),
+                ],
+              ),
+            if (b != null)
+              Text('- - Linie: Vergleichswert', style: legende),
+            Text('Punkt antippen: Tag und Wert', style: legende),
+          ],
+        ),
+      ],
     );
   }
 }

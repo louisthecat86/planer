@@ -6,6 +6,7 @@ import '../../core/theme/app_stil.dart';
 import '../../core/ui/bausteine.dart';
 import '../../core/utils/format.dart';
 import '../board/board_providers.dart' show CapacityStatus;
+import 'kurz_gesagt.dart';
 import 'statistik_daten.dart';
 import 'statistik_diagramme.dart' show SpannenBalken, grauFarbe;
 import 'statistik_ueberblick_daten.dart';
@@ -204,7 +205,9 @@ class KennzahlKachel extends StatelessWidget {
     // Schlechter geworden: in der Farbe der Warnung. Bei der Auslastung
     // gibt es kein besser oder schlechter.
     final schlechter = d != null && k.hoeherIstBesser && d * 100 <= -0.5;
-    return _Karte(
+    final erklaerung =
+        kBegriffe[kennzahl.name.replaceFirst(RegExp(r'^Ø '), '')];
+    final karte = _Karte(
       key: ValueKey('kennzahl-${k.name}'),
       onTap: onTap,
       child: Column(
@@ -278,6 +281,13 @@ class KennzahlKachel extends StatelessWidget {
         ],
       ),
     );
+    return erklaerung == null
+        ? karte
+        : Tooltip(
+            message: erklaerung,
+            waitDuration: const Duration(milliseconds: 600),
+            child: karte,
+          );
   }
 }
 
@@ -733,7 +743,9 @@ class PlanIstBereich extends StatelessWidget {
     }
 
     final liste = a.abweichungen;
-    return Bereich(
+    return StatistikBereich(
+      kurz: kurzPlanIst(auswertung),
+      begriffe: const ['Mengentreue', 'Zeittreue'],
       titel: titel,
       untertitel: untertitel,
       child: Column(
@@ -935,7 +947,9 @@ class NachlaufBereich extends StatelessWidget {
       a.median ?? 1,
       (m, x) => math.max(m, x.max),
     );
-    return Bereich(
+    return StatistikBereich(
+      kurz: kurzNachlauf(auswertung),
+      begriffe: const ['Nachlauf'],
       titel: titel,
       untertitel: untertitel,
       child: Column(

@@ -18,6 +18,7 @@ import '../whiteboard/whiteboard_provider.dart'
 import 'luecken_dialog.dart';
 import 'statistik_daten.dart';
 import 'statistik_diagramme.dart';
+import 'kurz_gesagt.dart';
 import 'statistik_druck.dart';
 import 'statistik_ueberblick.dart';
 import 'statistik_ueberblick_daten.dart';
@@ -412,6 +413,15 @@ class _Inhalt extends StatelessWidget {
                 abteilung: abteilung,
               ),
               abteilung: abteilung,
+              vorher: switch (daten.vorher) {
+                final v? => werteAusbeuteAus(
+                    v.produktionen,
+                    daten.artikel,
+                    v.spanne,
+                    abteilung: abteilung,
+                  ),
+                null => null,
+              },
             ),
           ],
         StatistikThema.leistung => [
@@ -755,7 +765,9 @@ class _AuslastungBereich extends StatelessWidget {
       ],
     );
 
-    return Bereich(
+    return StatistikBereich(
+      kurz: kurzAuslastung(auswertung),
+      begriffe: const ['Auslastung', 'Engpass'],
       titel: 'Auslastung und Engpässe',
       untertitel: 'Planung · Kapazität von heute',
       child: Column(
@@ -946,7 +958,9 @@ class _ZeitBereich extends StatelessWidget {
     );
     final tabelle = _ZeitTabelle(zeilen: auswertung.jeSpur);
 
-    return Bereich(
+    return StatistikBereich(
+      kurz: kurzZeit(auswertung),
+      begriffe: const ['Nebenzeiten', 'Nachlauf'],
       titel: 'Wohin die Zeit geht',
       untertitel: 'Planung',
       child: Column(
@@ -1191,7 +1205,9 @@ class _ErfuellungBereich extends StatelessWidget {
       ],
     );
 
-    return Bereich(
+    return StatistikBereich(
+      kurz: kurzErfuellung(auswertung),
+      begriffe: const ['Planerfüllung'],
       titel: 'Planerfüllung',
       untertitel: untertitel,
       child: Column(
@@ -1287,10 +1303,14 @@ class _AusbeuteBereich extends StatelessWidget {
   const _AusbeuteBereich({
     required this.auswertung,
     required this.abteilung,
+    this.vorher,
   });
 
   final AusbeuteAuswertung auswertung;
   final Abteilung? abteilung;
+
+  /// Dasselbe im Zeitraum davor — für den Vergleich in „Kurz gesagt".
+  final AusbeuteAuswertung? vorher;
 
   @override
   Widget build(BuildContext context) {
@@ -1386,7 +1406,9 @@ class _AusbeuteBereich extends StatelessWidget {
       ],
     );
 
-    return Bereich(
+    return StatistikBereich(
+      kurz: kurzAusbeute(auswertung, vorher: vorher),
+      begriffe: const ['Ausbeute', 'Garverlust'],
       titel: 'Ausbeute und Verlust',
       untertitel: untertitel,
       child: Column(
@@ -1627,7 +1649,9 @@ class _LeistungBereich extends StatelessWidget {
       ],
     );
 
-    return Bereich(
+    return StatistikBereich(
+      kurz: kurzLeistung(auswertung),
+      begriffe: const ['Leistung', 'Leistungsdaten'],
       titel: 'Leistung',
       untertitel: untertitel,
       child: Column(
@@ -1924,7 +1948,9 @@ class _MixBereich extends StatelessWidget {
     );
     final artikel = _TopArtikel(artikel: m.topArtikel, kgGesamt: m.kgGesamt);
 
-    return Bereich(
+    return StatistikBereich(
+      kurz: kurzMix(auswertung),
+      begriffe: const ['Produktmix'],
       titel: 'Produktmix',
       untertitel: untertitel,
       child: Column(
@@ -2099,7 +2125,9 @@ class _PflegeBereich extends StatelessWidget {
       ],
     );
 
-    return Bereich(
+    return StatistikBereich(
+      kurz: kurzPflege(auswertung),
+      begriffe: const ['Leistungsdaten'],
       titel: _titel,
       untertitel: _untertitel,
       child: Column(

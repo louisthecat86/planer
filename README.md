@@ -272,6 +272,29 @@ kürzestem und längstem Wert. Beim letzten Artikel des Tages steht die
 Anlage so lange, bevor gereinigt werden kann — die Grundlage, um diesen
 Leerlauf später in der Planung einzurechnen.
 
+### Statistik in Worten
+
+Damit man die Zahlen nicht selbst deuten muss:
+
+- **Kurz gesagt:** Jeder Bereich der Statistik beginnt mit zwei, drei
+  Sätzen, die das Programm nach festen Regeln aus den Zahlen bildet (keine
+  KI), etwa „Von 100 kg Rohware wurden im Schnitt 88 kg Fertigware — 1
+  Punkt besser als im Zeitraum davor."
+- **Steckbrief:** Die Artikelstatistik beginnt mit einem Absatz zum
+  Artikel — Rhythmus, Menge, Ausbeute, Leistung bzw. Teile und
+  Durchlaufzeit, Plan gegen Ist, Auffälliges. Darunter Auffälligkeiten,
+  dann die Zahlen; „Plan gegen Ist" und die Diagramme lassen sich
+  zuklappen und zeigen zugeklappt nur ihre Sätze.
+- **ⓘ an Fachbegriffen:** Ausbeute, Garverlust, Leistung, Nachlauf,
+  Auslastung, Engpass, Planerfüllung, Mengen- und Zeittreue … in einem
+  Satz erklärt (Darüberfahren oder Antippen); die Kacheln oben erklären
+  sich beim Darüberfahren.
+- **Diagramme:** Linie = Vergleichswert, Fläche = üblicher Rahmen, rote
+  Punkte liegen außerhalb, der große Punkt ist die letzte Produktion;
+  Antippen zeigt Tag, Wert und Abstand zur Linie.
+- **Teile als Zeitstrahl:** je Produktion ein Balken — farbig die Teile,
+  grau das Warten dazwischen, alle auf einem Maßstab.
+
 ## Assistent
 
 Der Punkt „Assistent" ganz unten in der Leiste beantwortet feste Fragen an
