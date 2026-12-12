@@ -430,16 +430,22 @@ class HandyErfassungDienst {
     return hmacSha256(geheimnis, utf8.encode('ergebnis:$paketId'));
   }
 
-  /// Die Folgeschritte von [erster] bis einschließlich [letzter], die noch
-  /// nicht erfasst sind — je Produktion eine Karte am Tag ihres ersten
-  /// Folgeschritt-Auftrags.
+  /// Die weiteren erfassten Abschnitte von [erster] bis einschließlich
+  /// [letzter], die noch fehlen — je Produktion und Abschnitt eine Karte
+  /// am Tag seines ersten Auftrags. [abschnitte]: die Abschnitte der
+  /// Artikel mit Zwischenabschluss.
   Future<List<_FolgeKarte>> _folgeschritte(
     DateTime erster,
     DateTime letzter,
+    Map<String, List<Abschnitt>> abschnitte,
   ) async {
+    if (abschnitte.isEmpty) return const [];
     final tasks = await (_db.select(_db.productionTasks)
           ..where((t) => t.deletedAt.isNull())
-          ..where((t) => t.folgeschritt.equals(true))
+          ..where((t) => t.productId.isIn(abschnitte.keys))
+          ..where(
+            (t) => t.abschnitt.isNotNull() | t.folgeschritt.equals(true),
+          )
           ..where((t) => t.datum.isBiggerOrEqualValue(erster))
           ..where(
             (t) => t.datum.isSmallerThanValue(
@@ -451,20 +457,33 @@ class HandyErfassungDienst {
     if (tasks.isEmpty) return const [];
     final wurzelVon = await ErledigtService.wurzeln(_db, tasks);
 
-    // Je Kette der früheste Folgeschritt-Auftrag.
+    // Je Kette und Abschnitt der früheste Auftrag — nur weitere erfasste.
     final erste = <String, ProductionTask>{};
+    final abschnittVon = <String, Abschnitt>{};
     for (final t in tasks) {
       final w = wurzelVon[t.id];
-      if (w == null || w.id == t.id) continue;
-      final bisher = erste[w.id];
+      final a = abschnitte[t.productId];
+      if (w == null || w.id == t.id || a == null) continue;
+      final nr = t.abschnitt ?? 2;
+      final ersterErfasst = ersterErfassterAbschnitt(a) ?? 1;
+      if (nr < 1 || nr > a.length || nr <= ersterErfasst) continue;
+      if (!a[nr - 1].erfassen) continue;
+      final schluessel = '${w.id}|$nr';
+      final bisher = erste[schluessel];
       if (bisher == null ||
           t.datum.isBefore(bisher.datum) ||
           (t.datum == bisher.datum && t.sortierung < bisher.sortierung)) {
-        erste[w.id] = t;
+        erste[schluessel] = t;
+        abschnittVon[schluessel] = a[nr - 1];
       }
     }
     if (erste.isEmpty) return const [];
 
+    final wurzelnNachId = {
+      for (final t in erste.values) wurzelVon[t.id]!.id: wurzelVon[t.id]!,
+    };
+    final anker =
+        await ErledigtService.erfassungsAnker(_db, wurzelnNachId, abschnitte);
     final artikelIds = {for (final t in erste.values) t.productId};
     final produkte = {
       for (final p in await (_db.select(_db.products)
@@ -484,20 +503,24 @@ class HandyErfassungDienst {
     }
 
     final karten = <_FolgeKarte>[];
-    for (final MapEntry(key: wurzelId, value: t) in erste.entries) {
+    for (final MapEntry(key: schluessel, value: t) in erste.entries) {
       final w = wurzelVon[t.id]!;
+      final a = abschnittVon[schluessel]!;
       final p = produkte[t.productId];
       if (p == null || p.deletedAt != null) continue;
-      final wurzelTag = _tag(w.datum);
-      final zeile = zeileVon(t.productId, wurzelTag);
+      final tagDerProduktion = _tag((anker[w.id] ?? w).datum);
+      final zeile = zeileVon(t.productId, tagDerProduktion);
       // Schon erfasst: keine Karte mehr.
-      if (zeile != null && folgeschrittErfasst(zeile)) continue;
+      if (zeile != null &&
+          abschnittErledigt(zeile, a, abschnitte[t.productId]!)) {
+        continue;
+      }
       final abt = _abteilung(t.abteilung);
       final fertig = w.fertigMengeKg;
       karten.add(
         _FolgeKarte(
           artikelId: t.productId,
-          wurzelTag: wurzelTag,
+          wurzelTag: tagDerProduktion,
           produktion: PaketProduktion(
             id: t.id,
             artikelId: t.productId,
@@ -509,10 +532,15 @@ class HandyErfassungDienst {
             abteilungFarbe: abt?.farbwert,
             start: zeitAus(t.startZeit),
             // Erfasst, sonst geplant.
-            rohKg: zeile?.kgRohware ?? w.mengeKg,
+            rohKg: zeile?.kgRohware ?? (anker[w.id] ?? w).mengeKg,
             fertigKg: fertig != null && fertig > 0 ? fertig : null,
             art: ErfassungsArt.folgeschritt,
-            kettenId: wurzelId,
+            kettenId: w.id,
+            abschnitt: a.nummer,
+            abschnittName: a.name,
+            linienEnde: a.letzter ? null : 'abschnitt${a.nummer}',
+            // Die Fertigware gehört zum letzten Abschnitt.
+            fertigwareFolgt: !a.letzter,
           ),
         ),
       );
@@ -548,9 +576,10 @@ class HandyErfassungDienst {
       for (final liste in geplant.values)
         for (final g in liste) g.task.productId,
     };
-    // Die Folgeschritte im Zeitraum: je Produktion eine eigene Karte am
-    // Tag ihres ersten Folgeschritt-Auftrags.
-    final folge = await _folgeschritte(erster, letzter);
+    // Abschnitte: die weiteren erfassten im Zeitraum, je Produktion und
+    // Abschnitt eine eigene Karte am Tag ihres ersten Auftrags.
+    final abschnitte = await abschnitteAllerArtikel(_db);
+    final folge = await _folgeschritte(erster, letzter, abschnitte);
     ids.addAll([for (final f in folge) f.artikelId]);
     final mitFolgeKarte = {
       for (final f in folge) '${f.artikelId}|${tagText(f.wurzelTag)}',
@@ -566,13 +595,20 @@ class HandyErfassungDienst {
           o,
     ];
     ids.addAll([for (final o in nachtragen) o.eintrag.productId]);
-    // Mit Zwischenabschluss in der Kette: drittes Zeitfeld „Ende
-    // Abschnitt 1", die Fertigware folgt.
-    final mitZwischenabschluss = await artikelMitZwischenabschluss(_db);
-    String? linienEnde(String artikelId) =>
-        mitZwischenabschluss.contains(artikelId)
-            ? LinienEnde.abschnitt1.dbWert
-            : null;
+    // Der erste erfasste Abschnitt: drittes Zeitfeld „Ende Abschnitt n",
+    // die Fertigware folgt — außer er ist schon der letzte.
+    String? linienEnde(String artikelId, int? abschnitt) {
+      final a = abschnitte[artikelId];
+      if (a == null || abschnitt == null || abschnitt > a.length) return null;
+      if (a[abschnitt - 1].letzter) return null;
+      return 'abschnitt$abschnitt';
+    }
+
+    String? abschnittName(String artikelId, int? abschnitt) {
+      final a = abschnitte[artikelId];
+      if (a == null || abschnitt == null || abschnitt > a.length) return null;
+      return a[abschnitt - 1].name;
+    }
 
     bool mit(String artikelId) => !nurGeplante || ids.contains(artikelId);
     final id = const Uuid().v4();
@@ -606,9 +642,11 @@ class HandyErfassungDienst {
                   : g.pflicht
                       ? ErfassungsArt.voll
                       : ErfassungsArt.nurZeiten,
-              linienEnde: linienEnde(g.task.productId),
+              linienEnde: linienEnde(g.task.productId, g.abschnitt),
               fertigwareFolgt:
-                  mitZwischenabschluss.contains(g.task.productId),
+                  linienEnde(g.task.productId, g.abschnitt) != null,
+              abschnitt: g.abschnitt,
+              abschnittName: abschnittName(g.task.productId, g.abschnitt),
             ),
         for (final f in folge) f.produktion,
         for (final o in nachtragen)
@@ -619,11 +657,15 @@ class HandyErfassungDienst {
             artikel: o.artikelName,
             datum: _tag(o.eintrag.datum),
             abteilung: '',
-            abteilungName: 'Folgeschritt',
+            abteilungName: 'Teil ${o.abschnitt.nummer}',
             rohKg: o.eintrag.kgRohware ?? 0,
             art: ErfassungsArt.fertigwareNachtragen,
-            linienEnde: linienEnde(o.eintrag.productId),
-            fertigwareFolgt: true,
+            abschnitt: o.abschnitt.nummer,
+            abschnittName: o.abschnitt.name,
+            linienEnde: o.abschnitt.letzter
+                ? null
+                : 'abschnitt${o.abschnitt.nummer}',
+            fertigwareFolgt: !o.abschnitt.letzter,
           ),
       ],
       artikel: [
@@ -663,9 +705,9 @@ class HandyErfassungDienst {
       (jeArtikel[s.productId] ??= []).add(s);
     }
     final staende = await _feldStaende(schritte);
-    // Hinter dem Zwischenabschluss: der Folgeschritt.
-    final folge = {
-      for (final liste in jeArtikel.values) ...folgeschrittIds(liste),
+    // Der Abschnitt jedes Schritts — bei Artikeln mit Zwischenabschluss.
+    final abschnittVon = {
+      for (final liste in jeArtikel.values) ...abschnittJeSchritt(liste),
     };
     return [
       for (final p in produkte)
@@ -686,7 +728,8 @@ class HandyErfassungDienst {
                   anlage: staende[s.id]!.anlage,
                   prozessschritt: _leerZuNull(s.prozessschritt),
                   felder: [for (final f in staende[s.id]!.felder) f.feld],
-                  folgeschritt: folge.contains(s.id),
+                  abschnitt: abschnittVon[s.id],
+                  folgeschritt: (abschnittVon[s.id] ?? 1) > 1,
                 ),
             ],
           ),
@@ -966,16 +1009,12 @@ class HandyErfassungDienst {
             ..where((h) => h.deletedAt.isNull()))
           .getSingleOrNull();
     }
-    final kette = e.kettenId;
-    if (kette == null) return null;
-    final wurzel = await (_db.select(_db.productionTasks)
-          ..where((t) => t.id.equals(kette)))
-        .getSingleOrNull();
-    if (wurzel == null) return null;
-    final tag = _tag(wurzel.datum);
+    final anker = await _ankerVon(e.kettenId);
+    if (anker == null) return null;
+    final tag = _tag(anker.datum);
     return (_db.select(_db.productionHistory)
           ..where((h) => h.deletedAt.isNull())
-          ..where((h) => h.productId.equals(wurzel.productId))
+          ..where((h) => h.productId.equals(anker.productId))
           ..where((h) => h.datum.isBiggerOrEqualValue(tag))
           ..where(
             (h) => h.datum.isSmallerThanValue(
@@ -985,6 +1024,25 @@ class HandyErfassungDienst {
           ..orderBy([(h) => OrderingTerm.asc(h.createdAt)])
           ..limit(1))
         .getSingleOrNull();
+  }
+
+  /// Der Auftrag, an dem die Erfassung der Kette [kettenId] hängt: ihre
+  /// Wurzel — bei Artikeln mit Abschnitten der erste Auftrag des ersten
+  /// erfassten Abschnitts. Sein Tag ist der Tag der Produktion.
+  Future<ProductionTask?> _ankerVon(String? kettenId) async {
+    if (kettenId == null) return null;
+    final wurzel = await (_db.select(_db.productionTasks)
+          ..where((t) => t.id.equals(kettenId)))
+        .getSingleOrNull();
+    if (wurzel == null) return null;
+    final abschnitte =
+        await ErledigtService.abschnitteJeArtikel(_db, {wurzel.productId});
+    final anker = await ErledigtService.erfassungsAnker(
+      _db,
+      {wurzel.id: wurzel},
+      abschnitte,
+    );
+    return anker[wurzel.id] ?? wurzel;
   }
 
   /// Was [ergebnis] im Planer bewirken würde — geändert wird noch nichts.
@@ -1020,16 +1078,21 @@ class HandyErfassungDienst {
       // von Abschnitt 1 muss es geben — im Planer oder in diesem Ergebnis.
       if (e.nurFertigware || e.folgeschritt) {
         final alt = await _folgeZeile(e);
-        final mitKommend = alt == null && e.folgeschritt
-            ? ergebnis.produktionen
+        // Kommt der erste erfasste Abschnitt mit demselben Ergebnis?
+        final ankerId = alt == null && e.folgeschritt
+            ? (await _ankerVon(e.kettenId))?.id
+            : null;
+        final mitKommend = ankerId == null
+            ? null
+            : ergebnis.produktionen
                 .where(
                   (x) =>
                       !x.folgeschritt &&
                       !x.nurFertigware &&
-                      x.produktionId == e.kettenId,
+                      (x.produktionId == ankerId ||
+                          x.produktionId == e.kettenId),
                 )
-                .firstOrNull
-            : null;
+                .firstOrNull;
         final fertig = e.fertigKg;
         final roh = alt?.kgRohware ??
             (mitKommend == null || mitKommend.nurZeiten
@@ -1039,15 +1102,32 @@ class HandyErfassungDienst {
             ? (e.nurFertigware
                 ? 'Die Erfassung, zu der die Fertigware gehört, gibt es im '
                     'Planer nicht mehr.'
-                : 'Abschnitt 1 dieser Produktion ist im Planer noch nicht '
-                    'erfasst — zuerst ihn einlesen.')
+                : 'Der erste Teil dieser Produktion ist im Planer '
+                    'noch nicht erfasst — zuerst ihn einlesen.')
             : (fertig == null || fertig <= 0) &&
                     (e.start == null || e.ende == null)
-                ? 'Folgeschritt ohne Zeiten und ohne Fertigware.'
+                ? 'Teil ohne Zeiten und ohne Fertigware.'
                 : fertig != null && roh != null && fertig > roh
                     ? 'Mehr Fertigware als Rohware geht nicht — bitte prüfen.'
                     : null;
-        final schon = alt != null && folgeschrittErfasst(alt);
+        final abschnitte = alt == null
+            ? const <Abschnitt>[]
+            : (await ErledigtService.abschnitteJeArtikel(
+                  _db,
+                  {alt.productId},
+                ))[alt.productId] ??
+                const <Abschnitt>[];
+        // Ohne Nummer (ältere App): Die Fertigware gehört zum letzten
+        // Abschnitt, ein Folgeschritt war Abschnitt 2.
+        final nr =
+            e.abschnitt ??
+            (e.nurFertigware
+                ? (letzterErfassterAbschnitt(abschnitte) ?? abschnitte.length)
+                : 2);
+        final schon = alt != null &&
+            (abschnitte.length >= nr && nr >= 1
+                ? abschnittErledigt(alt, abschnitte[nr - 1], abschnitte)
+                : alt.kgFertigware != null);
         produktionen.add(
           ProduktionVorschau(
             erfasst: e,
@@ -1059,10 +1139,10 @@ class HandyErfassungDienst {
             artikel: artikel,
             hinweis: fehler ??
                 (schon
-                    ? 'Der Folgeschritt ist schon erfasst — anhaken '
+                    ? 'Teil $nr ist schon erfasst — anhaken '
                         'überschreibt ihn.'
                     : mitKommend != null
-                        ? 'Abschnitt 1 kommt mit diesem Ergebnis.'
+                        ? 'Der erste Teil kommt mit diesem Ergebnis.'
                         : null),
           ),
         );
@@ -1596,16 +1676,18 @@ class HandyErfassungDienst {
           if (zeile == null) continue;
           final mitZeiten =
               e.start != null || e.ende != null || e.endeVpk != null;
-          await ProduktionErfassenService.folgeschrittEintragen(
+          await ProduktionErfassenService.abschnittEintragen(
             db: _db,
             historieId: zeile.id,
             kgFertigware: e.fertigKg,
-            folge: mitZeiten
-                ? FolgeErfassung(
-                    datum: e.folgeTag ?? (e.folgeschritt ? e.datum : null),
-                    startzeit: e.start,
-                    endzeit: e.ende,
-                    endeVpk: e.endeVpk,
+            // Aus älteren Apps ohne Nummer: der bisherige Folgeschritt.
+            zeiten: mitZeiten
+                ? AbschnittZeiten(
+                    nummer: e.abschnitt ?? 2,
+                    tag: e.folgeTag ?? (e.folgeschritt ? e.datum : null),
+                    start: e.start,
+                    ende: e.ende,
+                    bis: e.endeVpk,
                   )
                 : null,
             notiz: e.notiz,

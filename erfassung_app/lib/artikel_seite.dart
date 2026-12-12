@@ -198,18 +198,17 @@ class MaschinenKnopf extends StatelessWidget {
     super.key,
     required this.modell,
     required this.artikel,
-    this.teil = KettenTeil.alles,
+    this.abschnitt,
   });
 
   final ErfassungsModell modell;
   final PaketArtikel artikel;
 
-  /// Bei Artikeln mit Zwischenabschluss: nur die Schritte des Abschnitts,
-  /// der gerade erfasst wird.
-  final KettenTeil teil;
+  /// Bei Artikeln mit Zwischenabschlüssen: nur die Schritte dieses
+  /// Abschnitts — des Abschnitts, der gerade erfasst wird. null: alle.
+  final int? abschnitt;
 
-  bool get _geteilt =>
-      teil != KettenTeil.alles && artikel.schritte.any((s) => s.folgeschritt);
+  bool get _geteilt => abschnitt != null && kettenGeteilt(artikel);
 
   @override
   Widget build(BuildContext context) => FilledButton.tonalIcon(
@@ -222,33 +221,27 @@ class MaschinenKnopf extends StatelessWidget {
             builder: (_) => SchritteSeite(
               modell: modell,
               artikel: artikel,
-              teil: teil,
+              abschnitt: abschnitt,
             ),
           ),
         ),
         icon: const Icon(Icons.precision_manufacturing_outlined),
         label: Text(
-          !_geteilt
-              ? 'Maschineneinstellungen'
-              : teil == KettenTeil.folgeschritt
-                  ? 'Maschineneinstellungen · Folgeschritt'
-                  : 'Maschineneinstellungen · Abschnitt 1',
+          _geteilt
+              ? 'Maschineneinstellungen · Teil $abschnitt'
+              : 'Maschineneinstellungen',
         ),
       );
 }
 
-/// Welcher Teil der Prozesskette gezeigt wird. Bei Artikeln ohne
-/// Zwischenabschluss immer die ganze.
-enum KettenTeil {
-  /// Die ganze Kette.
-  alles,
+/// Ob die Kette von [artikel] in Abschnitte geteilt ist.
+bool kettenGeteilt(PaketArtikel artikel) =>
+    artikel.schritte.any((s) => s.abschnitt != null || s.folgeschritt);
 
-  /// Bis zum Zwischenabschluss — die Linie.
-  abschnitt1,
-
-  /// Nach dem Zwischenabschluss.
-  folgeschritt,
-}
+/// Der Abschnitt von [schritt] — aus einem Paket von vor den Nummern:
+/// hinter dem Zwischenabschluss 2, davor 1.
+int abschnittVonSchritt(PaketSchritt schritt) =>
+    schritt.abschnitt ?? (schritt.folgeschritt ? 2 : 1);
 
 /// Die Prozesskette eines Artikels mit ihren Maschineneinstellungen —
 /// als Zeitstrahl: je Schritt die Anlage, ihre Platten und ihre Werte als
@@ -258,21 +251,21 @@ class SchritteSeite extends StatefulWidget {
     super.key,
     required this.modell,
     required this.artikel,
-    this.teil = KettenTeil.alles,
+    this.abschnitt,
   });
 
   final ErfassungsModell modell;
   final PaketArtikel artikel;
 
-  /// Nur Abschnitt 1 oder nur der Folgeschritt — siehe [KettenTeil].
-  final KettenTeil teil;
+  /// Nur die Schritte dieses Abschnitts — null: alle.
+  final int? abschnitt;
 
   @override
   State<SchritteSeite> createState() => _SchritteSeiteState();
 }
 
 class _SchritteSeiteState extends State<SchritteSeite> {
-  /// Trotz [SchritteSeite.teil] die ganze Kette zeigen.
+  /// Trotz [SchritteSeite.abschnitt] die ganze Kette zeigen.
   bool _alle = false;
 
   @override
@@ -378,13 +371,12 @@ class _SchritteSeiteState extends State<SchritteSeite> {
         final bleiben = kette.where((k) => !k.entfernt).length;
         // Mit Zwischenabschluss nur der Teil, der gerade dran ist — neu
         // hinzugefügte Maschinen bleiben immer zu sehen.
-        final geteilt = widget.teil != KettenTeil.alles &&
-            artikel.schritte.any((s) => s.folgeschritt);
-        final folgeTeil = widget.teil == KettenTeil.folgeschritt;
+        final nur = widget.abschnitt;
+        final geteilt = nur != null && kettenGeteilt(artikel);
         final sichtbar = geteilt && !_alle
             ? [
                 for (final k in kette)
-                  if (k.neu || k.schritt.folgeschritt == folgeTeil) k,
+                  if (k.neu || abschnittVonSchritt(k.schritt) == nur) k,
               ]
             : kette;
         final fotosHier = stand.fotosVon(artikel.id).length;
@@ -455,11 +447,7 @@ class _SchritteSeiteState extends State<SchritteSeite> {
                           child: Text(
                             _alle
                                 ? 'Die ganze Kette.'
-                                : folgeTeil
-                                    ? 'Nur der Folgeschritt — nach dem '
-                                        'Zwischenabschluss.'
-                                    : 'Nur Abschnitt 1 — bis zum '
-                                        'Zwischenabschluss.',
+                                : 'Nur die Anlagen von Teil $nur.',
                             style: theme.textTheme.bodyMedium?.copyWith(
                               color: f.onSurfaceVariant,
                             ),

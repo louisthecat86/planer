@@ -80,7 +80,7 @@ class AppDatabase extends _$AppDatabase {
   /// Konstruktor für Tests — erlaubt Injection eines In-Memory-Executors.
 
   @override
-  int get schemaVersion => 45;
+  int get schemaVersion => 46;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -682,6 +682,41 @@ class AppDatabase extends _$AppDatabase {
             ]) {
               await _addColumnIfNotExists('production_history', spalte, 'TEXT');
             }
+          }
+          if (from < 46) {
+            // Mehrere Zwischenabschlüsse: Abschnitte je Auftrag, Zeiten je
+            // Abschnitt, Abschnitte ohne Erfassung.
+            await _addColumnIfNotExists(
+              'product_steps',
+              'abschnitt_ohne_erfassung',
+              'INTEGER',
+            );
+            await _addColumnIfNotExists(
+              'production_tasks',
+              'abschnitt',
+              'INTEGER',
+            );
+            await _addColumnIfNotExists(
+              'production_history',
+              'abschnitte',
+              'TEXT',
+            );
+            // Der bisherige Folgeschritt ist Abschnitt 2.
+            await customStatement(
+              'UPDATE production_tasks SET abschnitt = 2 '
+              'WHERE folgeschritt = 1 AND abschnitt IS NULL',
+            );
+            // Seine Zeiten wandern in die Liste der Abschnitte.
+            await customStatement(
+              "UPDATE production_history SET abschnitte = json_array("
+              "json_object('nr', 2, "
+              "'tag', CASE WHEN folge_datum IS NULL THEN NULL ELSE "
+              "date(folge_datum, 'unixepoch', 'localtime') END, "
+              "'start', folge_startzeit, 'ende', folge_endzeit, "
+              "'bis', folge_ende_vpk)) "
+              'WHERE abschnitte IS NULL AND (folge_startzeit IS NOT NULL '
+              'OR folge_endzeit IS NOT NULL OR folge_ende_vpk IS NOT NULL)',
+            );
           }
         },
         beforeOpen: (details) async {

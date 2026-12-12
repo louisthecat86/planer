@@ -765,55 +765,51 @@ in der App hinterlegt. Die eingebaute Beispielvorlage enthält keine
 Firmenangaben. Auch Formblattnummer, Namen und Stand für Kopf und Fuß des
 Projektberichts trägt jeder selbst ein.
 
-## Artikel, die nach der Linie weiterlaufen: Zwischenabschluss
+## Produktionen in Teilen
 
-Manche Artikel werden an der Bratstraße gebraten, im Froster
-heruntergekühlt und danach weiterverarbeitet: geschnitten und geschockt,
-oder verpackt und im Beutel gekocht und erst am Folgetag ausgezeichnet.
-Dafür sitzt in der **Prozesskette** des Artikels ein **Zwischenabschluss**
-hinter einem Schritt — gesetzt mit „Zwischenabschluss hier setzen" zwischen
-zwei Stationen oder per Antippen des Pfeils zwischen zwei Anlagen einer
-Station; das Kreuz an der Marke nimmt ihn wieder heraus. Er teilt die
-Produktion in zwei Abschnitte:
+Manche Artikel laufen in Teilen: die Wurst kuttern und füllen, an der
+Bratstraße braten und abkühlen, auf dem Rollenschneider schneiden und
+wieder an der Bratstraße schocken. Dafür hat **jede Anlage** der
+Prozesskette einen Schalter: **📱 App** (am Handy erfasst: Zeiten und
+Maschineneinstellungen) oder **📊 Leistung** (nur nach Leistungsdaten
+geplant, nicht am Handy). Wo das in der Kette wechselt, beginnt ein neuer
+**Teil** — auch mitten in einer Abteilung: Ein Rollenschneider an der
+Bratstraße bildet für sich einen Teil. Eine Trennung von Hand gibt es
+nicht. Alles 📱 oder alles 📊: ein Teil, erfasst wie immer.
 
-- **Abschnitt 1 (die Linie):** alles bis zum Zwischenabschluss. Erfasst
-  werden Rohware, Fleischeinwaage, Start, Ende Auflegen und „Ende
-  Abschnitt 1" (statt „Ende VPK"). Danach ist die Produktion
-  **teilabgeschlossen**; ihre Karten im Board werden grün.
-- **Folgeschritt:** alles danach. Er ist eine **eigene Karte** im Board
-  (markiert mit „2/2 · Folgeschritt", die Karten der Linie mit „1/2 ·
-  Abschnitt 1"), frei verschiebbar — etwa auf den Folgetag —, auch wenn
-  er in derselben Abteilung läuft. Hat er mehrere Karten (etwa Kochen und
-  Verpacken), rücken beim Verschieben einer Karte auf einen anderen Tag
-  die übrigen um dieselbe Zahl Tage mit. Erfasst werden
-  sein Tag, Start Auflegen, Ende Auflegen, Ende VPK und die Fertigware —
-  in dieselbe Zeile wie Abschnitt 1, im selben Formular. Erst dann werden
-  seine Karten grün.
+Am Beispiel: Kutter 📊, Füller 📊, Braten + Froster 📱, Rollenschneider 📊,
+Schocken 📱 — vier Teile.
 
-Leistung und Zeiten der Linie zählen sofort, Ausbeute und Einmessen erst
-mit der Fertigware — Verlust und Ausbeute rechnen aus Rohware,
-Fleischeinwaage und Fertigware wie sonst, nur über zwei Tage. Die Dauer
-des Folgeschritts plant der Planer aus dem Ø der gemessenen Folgeschritte
-(an seinem ersten Block), ohne sie aus den Leistungsdaten — nie aus der
-Zeit der Linie. Teilabgeschlossene Produktionen stehen in der
-Produktionserfassung oben unter „Folgeschritt offen" (die letzten 30
-Tage). Den Zwischenabschluss bekommen Aufträge, die ab dann eingeplant
-werden.
+- **Board:** Jeder Teil blockt seine eigene Zeit und lässt sich für sich
+  verschieben (Marke „Teil 2/4"); die anderen bleiben liegen. Maus über
+  einer Karte: alle Teile derselben Produktion leuchten auf. Liegt ein
+  Teil vor einem früheren, warnt die Karte rot. Teile nach
+  Leistungsdaten haben einen gestrichelten Rand.
+- **📊-Teile** rechnen nur mit ihren **Leistungsdaten** — nie mit der
+  Messung der Bratstraße; ohne sie ist die Dauer ein Platzhalter.
+- **Erster 📱-Teil:** Rohware und Fleischeinwaage (am Handy aus der
+  Planung vorausgefüllt, nur ändern, wenn es abweicht), Start, Ende
+  Auflegen, „Ende Teil n". Sein Tag ist der **Tag der Produktion**.
+- **Weitere 📱-Teile:** Start, Ende Auflegen, „Ende Teil n" — der
+  **letzte 📱-Teil** Ende VPK und die **Fertigware**, auch wenn danach
+  noch 📊-Teile kommen. Ihre Zeiten stehen in derselben Erfassung
+  (`production_history.abschnitte`); jeder plant mit dem Ø seiner eigenen
+  Messung, sonst mit Leistungsdaten. Im Erfassungsformular des Planers ist
+  jeder ein aufklappbarer Bereich.
+- **Leistungsdaten:** je Teil einer Station eine eigene Zeile.
 
-Auf dem Handy heißt das dritte Zeitfeld bei diesen Artikeln „Ende
-Abschnitt 1", und die Fertigware fehlt im Formular — sie gehört zum
-Folgeschritt. „Maschineneinstellungen" zeigt in jedem Formular nur die
-Schritte seines Abschnitts (mit „Alle" die ganze Kette). Der Folgeschritt kommt als **eigene Karte** am Tag, an dem
-er im Board steht (Marke „Folgeschritt"): „Start" hält den Start
-Auflegen fest, „Fertig" öffnet sein Formular mit Start Auflegen, Ende
-Auflegen, Ende VPK und Fertigware. Abschnitt 1 und Folgeschritt dürfen im
-selben Ergebnis stecken — der Planer liest Abschnitt 1 zuerst ein. Im
-Planer schon teilabgeschlossene Produktionen, deren Folgeschritt nicht
-als Karte im Paket steht, stehen auf dem Handy unter „Folgeschritt offen"
-mit demselben Formular. Beim Einlesen landet alles in der vorhandenen
-Erfassung — keine zweite Zeile. Ein Paket oder Ergebnis mit Folgeschritt
-hat Fassung 7 des Formats; eine ältere App liest ein solches Paket nicht,
-statt den Folgeschritt als zweite Produktion zu erfassen.
+Leistung und Zeiten zählen sofort, Ausbeute und Einmessen erst mit der
+Fertigware. Teilabgeschlossene Produktionen stehen in der
+Produktionserfassung oben unter „Teil offen" mit dem Knopf „Teil n
+erfassen". Den Aufträgen wird ihr Teil beim Einplanen mitgegeben; schon
+geplante bleiben, wie sie sind — nach einer Änderung an der Kette neu
+einplanen.
+
+Am Handy ist jeder 📱-Teil eine eigene Karte am Tag, an dem er im Board
+steht („Teil 4 · Schocken"), mit seinem Formular; „Maschineneinstellungen"
+zeigt nur die Anlagen dieses Teils (mit „Alle" die ganze Kette). Intern
+heißen Teile „Abschnitte" (Spalten, Format). Ein Paket oder Ergebnis mit
+Teilen hat Fassung 8 des Formats; eine ältere App liest es nicht.
 
 ## Einmessen
 

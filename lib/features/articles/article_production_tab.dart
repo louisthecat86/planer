@@ -31,12 +31,13 @@ class _ProductionTab extends ConsumerWidget {
           );
         }
 
-        // Wie der Artikel die Linie enden lässt — für die Spalte. Mit
-        // Zwischenabschluss gibt es dazu den Folgeschritt.
-        final linienEnde = LinienEnde.von(
+        // Abschnitte: Die Spalte zeigt das Ende des ersten erfassten, die
+        // weiteren stehen unter der Zeile.
+        final alle = abschnitteVon(
           ref.watch(productStepsProvider(productId)).valueOrNull ??
               const <ProductStep>[],
         );
+        final abschnitte = alle.length > 1 ? alle : const <Abschnitt>[];
 
         Future<void> bearbeiten(ProductionHistoryData r) async {
           final geaendert = await ProductionEntryDialog.show(
@@ -75,11 +76,11 @@ class _ProductionTab extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (breit) _HistorieKopf(linienEnde: linienEnde),
+                      if (breit) _HistorieKopf(abschnitte: abschnitte),
                       for (var i = 0; i < rows.length; i++)
                         _HistorieZeile(
                           eintrag: rows[i],
-                          linienEnde: linienEnde,
+                          abschnitte: abschnitte,
                           breit: breit,
                           letzte: i == rows.length - 1,
                           onTap: () => bearbeiten(rows[i]),
@@ -228,9 +229,10 @@ const List<FontFeature> _histZiffern = [FontFeature.tabularFigures()];
 /// Spaltenköpfe der Produktionsliste — dieselben Breiten wie
 /// [_HistorieZeile].
 class _HistorieKopf extends StatelessWidget {
-  const _HistorieKopf({required this.linienEnde});
+  const _HistorieKopf({required this.abschnitte});
 
-  final LinienEnde linienEnde;
+  /// Die Abschnitte des Artikels — leer ohne Zwischenabschluss.
+  final List<Abschnitt> abschnitte;
 
   @override
   Widget build(BuildContext context) {
@@ -261,7 +263,7 @@ class _HistorieKopf extends StatelessWidget {
           ),
           rechts('Start', _HistSpalten.zeit),
           rechts('Ende Aufl.', _HistSpalten.zeit),
-          rechts('Ende ${linienEnde.kurz}', _HistSpalten.zeit),
+          rechts(_endeKurz(abschnitte), _HistSpalten.zeit),
           rechts('Rohware', _HistSpalten.menge),
           rechts('davon Fleisch', _HistSpalten.menge),
           rechts('Fertigware', _HistSpalten.menge),
@@ -281,14 +283,16 @@ class _HistorieKopf extends StatelessWidget {
 class _HistorieZeile extends StatelessWidget {
   const _HistorieZeile({
     required this.eintrag,
-    required this.linienEnde,
+    required this.abschnitte,
     required this.breit,
     required this.letzte,
     required this.onTap,
   });
 
   final ProductionHistoryData eintrag;
-  final LinienEnde linienEnde;
+
+  /// Die Abschnitte des Artikels — leer ohne Zwischenabschluss.
+  final List<Abschnitt> abschnitte;
 
   /// Breite Tabelle mit allen Spalten — sonst zweizeilig.
   final bool breit;
@@ -322,22 +326,29 @@ class _HistorieZeile extends StatelessWidget {
         '$start – $ende'
       else if (start != null)
         start,
-      if (vpk != null) '${linienEnde.kurz} $vpk',
+      if (vpk != null) '${_endeKurz(abschnitte)} $vpk',
     ].join(' · ');
     final notiz = e.notizen?.trim() ?? '';
     final ausApp = e.quelle == 'app';
-    // Mit Zwischenabschluss: der Folgeschritt — oder dass er noch fehlt.
-    final mitFolge = linienEnde == LinienEnde.abschnitt1;
+    // Mit Abschnitten: die weiteren — oder dass einer noch fehlt.
+    final mitFolge = abschnitte.isNotEmpty;
     final teilabgeschlossen = mitFolge &&
         e.quelle != kQuelleNurZeiten &&
-        !folgeschrittErfasst(e);
+        !produktionFertig(e, abschnitte);
     final folgeText = !mitFolge
         ? ''
         : [
-            if (e.folgeDatum case final d?) 'Folgeschritt ${fmtDatum(d)}',
-            if (e.folgeStartzeit case final a?)
-              e.folgeEndzeit == null ? a : '$a – ${e.folgeEndzeit}',
-            if (e.folgeEndeVpk case final v?) 'VPK $v',
+            for (final z in abschnittZeitenVon(e))
+              [
+                'Teil ${z.nummer}',
+                if (z.tag case final d?) fmtDatum(d),
+                if (z.start case final a?)
+                  z.ende == null ? a : '$a – ${z.ende}',
+                if (z.bis case final v?)
+                  z.nummer == letzterErfassterAbschnitt(abschnitte)
+                      ? 'VPK $v'
+                      : 'bis $v',
+              ].join(' '),
           ].join(' · ');
 
     final stil = theme.textTheme.bodyMedium;
@@ -370,7 +381,7 @@ class _HistorieZeile extends StatelessWidget {
             'teilabgeschlossen',
             art: StatusArt.info,
             icon: Icons.subdirectory_arrow_right,
-            hinweis: 'Der Folgeschritt fehlt noch — erst mit der Fertigware '
+            hinweis: 'Ein Teil fehlt noch — erst mit der Fertigware '
                 'zählt die Ausbeute.',
           ),
         if (folgeText.isNotEmpty)
@@ -500,12 +511,20 @@ class _LeistungsdatenDialog extends ConsumerStatefulWidget {
   /// Je Station: ihre Nummer in der Prozesskette, die Abteilung, der erste
   /// Schritt (dort landen die Referenzwerte) und alle Schritte der Station
   /// (für die geltenden Werte und die Personensumme in der Anzeige).
+  ///
+  /// Bei Artikeln mit Zwischenabschluss je Abschnitt einer Station eine
+  /// Zeile: [abschnitt] ist ihr Abschnitt, [ersterImAbschnitt] sagt, ob
+  /// dort der Abschnitt gemessen wird, [ersterErfasster] ist die Nummer
+  /// des ersten erfassten Abschnitts.
   final List<
       ({
         int nummer,
         Abteilung abteilung,
         ProductStep erster,
         List<ProductStep> schritte,
+        Abschnitt? abschnitt,
+        bool ersterImAbschnitt,
+        int? ersterErfasster,
       })> eintraege;
 
   @override
@@ -528,6 +547,9 @@ class _LeistungsdatenDialogState
   /// Was die erfassten Produktionen sagen: die Grundlage, wenn für eine
   /// Abteilung nichts hinterlegt ist.
   HistorienLeistung? _historie;
+
+  /// Je weiterem erfassten Abschnitt der Ø seiner Messung.
+  final Map<int, HistorienLeistung?> _abschnittHistorie = {};
   bool _busy = false;
 
   @override
@@ -547,11 +569,21 @@ class _LeistungsdatenDialogState
   Future<void> _ladeHistorie() async {
     if (widget.eintraege.isEmpty) return;
     final db = ref.read(databaseProvider);
-    final h = await historienLeistung(
-      db,
-      widget.eintraege.first.erster.productId,
-    );
-    if (mounted) setState(() => _historie = h);
+    final productId = widget.eintraege.first.erster.productId;
+    final h = await historienLeistung(db, productId);
+    final weitere = <int, HistorienLeistung?>{};
+    for (final e in widget.eintraege) {
+      final a = e.abschnitt;
+      if (a == null || !e.ersterImAbschnitt || !a.erfassen) continue;
+      if (a.nummer == e.ersterErfasster) continue;
+      weitere[a.nummer] = await abschnittLeistung(db, productId, a.nummer);
+    }
+    if (mounted) {
+      setState(() {
+        _historie = h;
+        _abschnittHistorie.addAll(weitere);
+      });
+    }
   }
 
   @override
@@ -575,11 +607,45 @@ class _LeistungsdatenDialogState
     return '${Format.zahl(kgh)} kg/h';
   }
 
+  /// „3 · Bratstraße · Abschnitt 2" — mit der Nummer der Station, so
+  /// passt die Zeile zur Kette, auch wenn eine Abteilung zweimal darin
+  /// vorkommt.
+  String _titel(int i) {
+    final e = widget.eintraege[i];
+    final a = e.abschnitt;
+    return [
+      '${e.nummer}',
+      e.abteilung.anzeigeName,
+      if (a != null)
+        'Teil ${a.nummer}'
+            '${a.name == null ? '' : ' (${a.name})'}'
+            '${a.erfassen ? '' : ' · nach Leistungsdaten'}',
+    ].join(' · ');
+  }
+
   bool _istLeer(int i) => _menge[i].text.trim().isEmpty && _zeitMin[i] == null;
 
   /// Womit die Abteilung rechnet, solange ihre Zeile leer ist — und für
   /// die Bratstraße, ob hinterlegte Werte überhaupt zählen.
   String? _grundlage(int i) {
+    final e = widget.eintraege[i];
+    final a = e.abschnitt;
+    // Abschnitte: Gemessen wird nur in erfassten — und nur dort, wo der
+    // Abschnitt beginnt.
+    if (a != null && a.nummer != e.ersterErfasster) {
+      final ah = _abschnittHistorie[a.nummer];
+      if (a.erfassen && e.ersterImAbschnitt && ah != null) {
+        return 'Rechnet mit ${ah.herkunft} von Teil ${a.nummer}: '
+            '${ah.kennzahlen}. Hinterlegte Werte gelten hier nur ohne '
+            'erfassten Teil.';
+      }
+      if (!_istLeer(i)) return null;
+      return a.erfassen
+          ? 'Leer: die Dauer ist ein Platzhalter, bis Teil '
+              '${a.nummer} erfasst ist.'
+          : 'Teil ${a.nummer} nach Leistungsdaten: rechnet nur mit '
+              'Leistungsdaten — leer ist die Dauer ein Platzhalter.';
+    }
     final h = _historie;
     final bratstrasse =
         widget.eintraege[i].abteilung == Abteilung.bratstrasse;
@@ -725,8 +791,7 @@ class _LeistungsdatenDialogState
                             // Zeile zur Kette, auch wenn eine Abteilung
                             // zweimal darin vorkommt.
                             child: Text(
-                              '${widget.eintraege[i].nummer} · '
-                              '${widget.eintraege[i].abteilung.anzeigeName}',
+                              _titel(i),
                               style:
                                   const TextStyle(fontWeight: FontWeight.w700),
                             ),
@@ -812,4 +877,14 @@ class _LeistungsdatenDialogState
       ],
     );
   }
+}
+
+/// Kurz für die Spalte „Ende …": ohne Abschnitte „Ende VPK", sonst das
+/// Ende des ersten erfassten Abschnitts.
+String _endeKurz(List<Abschnitt> abschnitte) {
+  final erster = ersterErfassterAbschnitt(abschnitte);
+  if (erster == null || erster == letzterErfassterAbschnitt(abschnitte)) {
+    return 'Ende VPK';
+  }
+  return 'Ende Teil $erster';
 }

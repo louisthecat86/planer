@@ -97,14 +97,16 @@ class ErfassungsPaket {
   String get dateiname => 'Planer-Erfassung_${zeitstempelText(erstellt)}.json';
 
   JsonObjekt toJson() => {
-        // Mit Folgeschritt eine neuere Fassung: Eine App auf älterem Stand
-        // läse ihn als gewöhnliche Produktion und erfasste ihn ein zweites
-        // Mal — so sagt sie, dass sie das Paket nicht liest.
+        // Mit Abschnitten eine neuere Fassung: Eine App auf älterem Stand
+        // läse sie als gewöhnliche Produktionen und erfasste sie ein
+        // zweites Mal — so sagt sie, dass sie das Paket nicht liest.
         ...dateiKopf(
           DateiArt.paket,
-          version: produktionen.any((p) => p.folgeschritt)
+          version: produktionen.any((p) => p.abschnitt != null)
               ? kFormatVersion
-              : kFormatVersionOhneFotos,
+              : produktionen.any((p) => p.folgeschritt)
+                  ? kFormatVersionMitFolgeschritt
+                  : kFormatVersionOhneFotos,
         ),
         'id': id,
         'erstellt': erstellt.toIso8601String(),
@@ -216,7 +218,22 @@ class PaketProduktion {
     this.linienEnde,
     this.fertigwareFolgt = false,
     this.kettenId,
+    this.abschnitt,
+    this.abschnittName,
   });
+
+  /// Name des Abschnitts („Braten") — null ohne. Ältere Apps übergehen
+  /// ihn.
+  final String? abschnittName;
+
+  /// „Abschnitt 2 · Braten" — wie Planer und App ihn nennen.
+  String get abschnittTitel => 'Teil ${abschnitt ?? 2}'
+      '${abschnittName == null ? '' : ' · $abschnittName'}';
+
+  /// Bei Artikeln mit Zwischenabschlüssen: der Abschnitt der Produktion
+  /// (1, 2, …) — beim ersten erfassten die Produktion selbst, bei weiteren
+  /// ([folgeschritt], [nachtragen]) der Abschnitt, der zu erfassen ist.
+  final int? abschnitt;
 
   /// Der Auftrag (Wurzel der Kette) im Planer — beim Folgeschritt sein
   /// eigener Auftrag.
@@ -270,9 +287,13 @@ class PaketProduktion {
   /// leer bleiben und wird nachgetragen.
   final bool fertigwareFolgt;
 
-  /// Wie das dritte Zeitfeld heißt: „Ende VPK" oder „Ende Abschnitt 1".
-  String get linienEndeText =>
-      linienEnde == null ? 'Ende VPK' : 'Ende Abschnitt 1';
+  /// Wie das dritte Zeitfeld heißt: „Ende VPK" oder „Ende Abschnitt n".
+  String get linienEndeText {
+    final l = linienEnde;
+    if (l == null) return 'Ende VPK';
+    final nr = int.tryParse(l.replaceFirst('abschnitt', ''));
+    return 'Ende Teil ${nr ?? 1}';
+  }
 
   JsonObjekt toJson() => {
         'id': id,
@@ -291,6 +312,8 @@ class PaketProduktion {
         if (linienEnde != null) 'linienEnde': linienEnde,
         if (fertigwareFolgt) 'fertigwareFolgt': true,
         if (kettenId != null) 'kettenId': kettenId,
+        if (abschnitt != null) 'abschnitt': abschnitt,
+        if (abschnittName != null) 'abschnittName': abschnittName,
       };
 
   static PaketProduktion ausJson(JsonObjekt j) {
@@ -312,6 +335,8 @@ class PaketProduktion {
       linienEnde: jsonTextOder(j, 'linienEnde'),
       fertigwareFolgt: j['fertigwareFolgt'] == true,
       kettenId: jsonTextOder(j, 'kettenId'),
+      abschnitt: jsonGanzOder(j, 'abschnitt'),
+      abschnittName: jsonTextOder(j, 'abschnittName'),
     );
   }
 }
@@ -382,13 +407,18 @@ class PaketSchritt {
     this.prozessschritt,
     this.felder = const [],
     this.folgeschritt = false,
+    this.abschnitt,
   });
 
   final String id;
 
-  /// Der Schritt liegt hinter dem Zwischenabschluss — er gehört zum
-  /// Folgeschritt, nicht zu Abschnitt 1.
+  /// Der Schritt liegt hinter dem ersten Zwischenabschluss (siehe
+  /// [abschnitt]).
   final bool folgeschritt;
+
+  /// Bei Artikeln mit Zwischenabschlüssen: der Abschnitt des Schritts
+  /// (1, 2, …) — null ohne.
+  final int? abschnitt;
 
   /// Die Position in der Kette, ab 1.
   final int nummer;
@@ -422,6 +452,7 @@ class PaketSchritt {
         if (prozessschritt != null) 'prozessschritt': prozessschritt,
         'felder': [for (final f in felder) f.toJson()],
         if (folgeschritt) 'folge': true,
+        if (abschnitt != null) 'abschnitt': abschnitt,
       };
 
   static PaketSchritt ausJson(JsonObjekt j) {
@@ -438,6 +469,7 @@ class PaketSchritt {
         for (final f in jsonListe(j, 'felder', wo)) PaketFeld.ausJson(f),
       ],
       folgeschritt: j['folge'] == true,
+      abschnitt: jsonGanzOder(j, 'abschnitt'),
     );
   }
 }

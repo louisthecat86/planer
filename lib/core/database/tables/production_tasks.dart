@@ -100,6 +100,11 @@ class ProductionTasks extends Table {
   /// Folgeschritt erfasst ist. null: nein.
   BoolColumn get folgeschritt => boolean().nullable()();
 
+  /// Der Abschnitt der Produktion, zu dem der Auftrag gehört (1, 2, …) —
+  /// bei Artikeln mit Zwischenabschluss. null: ohne Abschnitte (oder aus
+  /// der Zeit vor ihnen; dann zählt [folgeschritt]).
+  IntColumn get abschnitt => integer().nullable()();
+
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get deletedAt => dateTime().nullable()();

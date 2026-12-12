@@ -114,9 +114,12 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
       artikel: e.artikel,
     );
     if (!mounted) return;
-    // Für den Folgeschritt sagt die Erfahrung der Linie nichts.
+    // Für weitere Abschnitte sagt die Erfahrung der Linie nichts.
     if (e.plan?.folgeschritt ?? false) {
-      melde(context, 'Folgeschritt gestartet: ${e.artikel}');
+      melde(
+        context,
+        'Teil ${e.plan?.abschnitt ?? 2} gestartet: ${e.artikel}',
+      );
       return;
     }
     // Wie lange es nach der Erfahrung dauert — oder warum sich das nicht
@@ -221,7 +224,7 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
               titel: e.artikel,
               unter: '${tagKurz(e.datum)} · '
                   '${zahlText(e.plan?.rohKg ?? 0)} kg Rohware · '
-                  'Folgeschritt fehlt',
+                  '${e.plan?.abschnittTitel ?? 'Abschnitt 2'} fehlt',
               streifen: farben.warnung,
               rechts: Icon(
                 Icons.subdirectory_arrow_right,
@@ -305,7 +308,7 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
               ),
             klappe(
               'nachtragen',
-              'Folgeschritt offen',
+              'Teil offen',
               u.nachtragen,
               vorgabe: true,
               zeile: nachtragZeile,
@@ -329,7 +332,7 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
                   tagKurz(e.datum),
                   if ((e.erfasst?.nurFertigware ?? false) ||
                       (e.erfasst?.folgeschritt ?? false))
-                    'Folgeschritt'
+                    'Teil ${e.erfasst?.abschnitt ?? 2}'
                   else if (e.erfasst?.nurZeiten ?? false)
                     'nur Zeiten ${e.erfasst?.start ?? '?'}–'
                         '${e.erfasst?.ende ?? '?'} Uhr'
@@ -568,7 +571,10 @@ class _ProduktionsKarte extends StatelessWidget {
                 if (plan?.folgeschritt ?? false)
                   Padding(
                     padding: const EdgeInsets.only(left: 6),
-                    child: Marke('Folgeschritt', farbe: f.primary),
+                    child: Marke(
+                      plan?.abschnittTitel ?? 'Teil 2',
+                      farbe: f.primary,
+                    ),
                   )
                 else if (plan?.art == ErfassungsArt.stichprobe)
                   Padding(

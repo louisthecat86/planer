@@ -109,14 +109,15 @@ class AnlageEinfuegen extends KettenUmbau {
 /// Zug auf einem Ziel an ihr ändert.
 class Kettenbau {
   Kettenbau({required this.productId, required this.steps})
-      : stationen = ProzesskettenService.bloecke(steps);
+      : stationen = ProzesskettenService.bloeckeMitAbschnitten(steps);
 
   final String productId;
 
   /// Aktive Schritte in Prozessreihenfolge.
   final List<ProductStep> steps;
 
-  /// Die Stationen: zusammenhängende Schritte derselben Abteilung.
+  /// Die Stationen: zusammenhängende Schritte derselben Abteilung — an
+  /// jedem Abschnittsende getrennt.
   final List<List<ProductStep>> stationen;
 
   List<String> get _ids => [for (final s in steps) s.id];

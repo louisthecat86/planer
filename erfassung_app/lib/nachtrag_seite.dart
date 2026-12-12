@@ -85,6 +85,13 @@ class _FolgeSeiteState extends State<FolgeSeite> with WidgetsBindingObserver {
   bool _erledigt = false;
   String? _fehler;
 
+  /// Der Abschnitt — aus einem Paket von vor den Nummern der bisherige
+  /// Folgeschritt (2).
+  int get _abschnitt => _plan.abschnitt ?? 2;
+
+  /// Nur der letzte Abschnitt trägt die Fertigware.
+  bool get _mitFertigware => !_plan.fertigwareFolgt;
+
   @override
   void initState() {
     super.initState();
@@ -147,7 +154,8 @@ class _FolgeSeiteState extends State<FolgeSeite> with WidgetsBindingObserver {
     final start = lies(_start);
     final ende = lies(_ende);
     final endeVpk = lies(_endeVpk);
-    final fertigText = _fertig.text.trim();
+    // Die Fertigware gehört nur zum letzten Abschnitt.
+    final fertigText = _mitFertigware ? _fertig.text.trim() : '';
     final fertig = fertigText.isEmpty ? null : rechneAus(fertigText);
     final roh = _plan.rohKg;
     final fehler = falsch
@@ -187,11 +195,12 @@ class _FolgeSeiteState extends State<FolgeSeite> with WidgetsBindingObserver {
         folgeschritt: _plan.folgeschritt,
         kettenId: _plan.kettenId,
         folgeTag: _tag,
+        abschnitt: _abschnitt,
       ),
     );
     if (!mounted) return;
     Navigator.of(context).pop();
-    melde(context, 'Folgeschritt erfasst: ${_plan.artikel}');
+    melde(context, 'Teil $_abschnitt erfasst: ${_plan.artikel}');
   }
 
   Future<void> _loeschen() async {
@@ -199,8 +208,9 @@ class _FolgeSeiteState extends State<FolgeSeite> with WidgetsBindingObserver {
     if (alt == null) return;
     final ok = await nachfragen(
       context,
-      titel: 'Folgeschritt löschen?',
-      text: 'Der Folgeschritt von „${alt.artikel}" wird vom Handy gelöscht.',
+      titel: 'Teil löschen?',
+      text: 'Teil $_abschnitt von „${alt.artikel}" wird vom Handy '
+          'gelöscht.',
       ja: 'Löschen',
       gefaehrlich: true,
     );
@@ -224,7 +234,7 @@ class _FolgeSeiteState extends State<FolgeSeite> with WidgetsBindingObserver {
     final unter = [
       tagKurz(_tag),
       '${zahlText(roh)} kg Rohware',
-      if (_plan.nachtragen) 'Abschnitt 1 am ${tagKurz(_plan.datum)}',
+      if (_plan.nachtragen) 'produziert ${tagKurz(_plan.datum)}',
     ].join(' · ');
 
     return PopScope(
@@ -234,12 +244,14 @@ class _FolgeSeiteState extends State<FolgeSeite> with WidgetsBindingObserver {
       child: Scaffold(
         appBar: AppBar(
           title: Text(
-            _alt == null ? 'Folgeschritt erfassen' : 'Folgeschritt ändern',
+            _alt == null
+                ? 'Teil $_abschnitt erfassen'
+                : 'Teil $_abschnitt ändern',
           ),
           actions: [
             if (_alt != null)
               IconButton(
-                tooltip: 'Folgeschritt löschen',
+                tooltip: 'Teil löschen',
                 onPressed: _loeschen,
                 icon: const Icon(Icons.delete_outline),
               ),
@@ -259,7 +271,7 @@ class _FolgeSeiteState extends State<FolgeSeite> with WidgetsBindingObserver {
               const SizedBox(height: 6),
               Row(
                 children: [
-                  Marke('Folgeschritt', farbe: f.primary),
+                  Marke(_plan.abschnittTitel, farbe: f.primary),
                   const SizedBox(width: 10),
                   Flexible(
                     child: Text(
@@ -280,7 +292,7 @@ class _FolgeSeiteState extends State<FolgeSeite> with WidgetsBindingObserver {
                 MaschinenKnopf(
                   modell: widget.modell,
                   artikel: artikel,
-                  teil: KettenTeil.folgeschritt,
+                  abschnitt: _abschnitt,
                 ),
               ],
               const SizedBox(height: 12),
@@ -288,9 +300,13 @@ class _FolgeSeiteState extends State<FolgeSeite> with WidgetsBindingObserver {
                 child: Padding(
                   padding: const EdgeInsets.all(14),
                   child: Text(
-                    'Rohware und Fleischeinwaage gehören zu Abschnitt 1. '
-                    'Hier die Zeiten des Folgeschritts und die Fertigware — '
-                    'erst mit ihr zählt die Ausbeute.',
+                    _mitFertigware
+                        ? 'Rohware und Fleischeinwaage sind schon erfasst. '
+                            'Hier die Zeiten des letzten Teils und die '
+                            'Fertigware — erst mit ihr zählt die Ausbeute.'
+                        : 'Rohware und Fleischeinwaage sind schon erfasst. '
+                            'Hier nur die Zeiten dieses Teils — die '
+                            'Fertigware kommt im letzten.',
                     style: theme.textTheme.bodyMedium,
                   ),
                 ),
@@ -326,7 +342,7 @@ class _FolgeSeiteState extends State<FolgeSeite> with WidgetsBindingObserver {
                   Expanded(
                     child: ZeitFeld(
                       controller: _endeVpk,
-                      label: 'Ende VPK',
+                      label: _plan.linienEndeText,
                       kennung: 'FolgeVpk',
                       onChanged: () => setState(() => _fehler = null),
                     ),
@@ -338,9 +354,12 @@ class _FolgeSeiteState extends State<FolgeSeite> with WidgetsBindingObserver {
                       child: Text(
                         [
                           if (dauer != null) 'Dauer ${dauerText(dauer)}',
-                          if (bisVpk != null) 'bis VPK ${dauerText(bisVpk)}',
+                          if (bisVpk != null)
+                            'bis Ende ${dauerText(bisVpk)}',
                           if (dauer == null && bisVpk == null)
-                            'Nach Ende VPK ist die Produktion fertig.',
+                            _mitFertigware
+                                ? 'Nach Ende VPK ist die Produktion fertig.'
+                                : '${_plan.linienEndeText} ist freiwillig.',
                         ].join('\n'),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: f.onSurfaceVariant,
@@ -350,6 +369,7 @@ class _FolgeSeiteState extends State<FolgeSeite> with WidgetsBindingObserver {
                   ),
                 ],
               ),
+              if (_mitFertigware) ...[
               const SizedBox(height: 16),
               TextField(
                 key: const ValueKey('folge-fertig'),
@@ -370,6 +390,7 @@ class _FolgeSeiteState extends State<FolgeSeite> with WidgetsBindingObserver {
                 ),
                 onChanged: (_) => setState(() => _fehler = null),
               ),
+              ],
               const SizedBox(height: 12),
               TextField(
                 controller: _bemerkung,
@@ -401,7 +422,7 @@ class _FolgeSeiteState extends State<FolgeSeite> with WidgetsBindingObserver {
                 ),
                 onPressed: _speichern,
                 icon: const Icon(Icons.check),
-                label: const Text('Folgeschritt erfassen'),
+                label: Text('Teil $_abschnitt erfassen'),
               ),
             ],
           ),

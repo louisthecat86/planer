@@ -594,7 +594,7 @@ class _HandyErfassungScreenState extends ConsumerState<HandyErfassungScreen> {
 
   static String _produktionText(ErfassteProduktion e) => [
         if (e.folgeschritt || e.nurFertigware)
-          'Folgeschritt'
+          'Teil ${e.abschnitt ?? 2}'
               '${e.folgeTag == null ? '' : ' am ${Format.datum(e.folgeTag!)}'}'
         else if (e.nurZeiten)
           'Kurz-Erfassung (nur Zeiten)'

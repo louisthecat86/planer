@@ -1,6 +1,9 @@
 import 'package:drift/drift.dart';
 
+import '../../core/constants/linien_ende.dart';
 import '../../core/database/database.dart';
+import '../../core/services/erledigt_service.dart';
+import '../../core/utils/datum.dart';
 import 'einmessung.dart';
 
 /// Eine geplante Produktion (Ketten-Wurzel) für die Erfassung — in der
@@ -16,9 +19,21 @@ class GeplanteProduktion {
     this.rohwareKg,
     this.einmessung = EinmessStand.leer,
     this.stichprobe = false,
+    this.wurzel,
+    this.abschnitt,
   });
 
+  /// Der Auftrag, an dem die Erfassung hängt: die Wurzel der Kette — bei
+  /// Artikeln mit Abschnitten der erste Auftrag ihres ersten erfassten
+  /// Abschnitts.
   final ProductionTask task;
+
+  /// Die Wurzel der Kette, wenn sie nicht [task] ist — sie trägt Fertig-
+  /// und Fleischmenge.
+  final ProductionTask? wurzel;
+
+  /// Der erste erfasste Abschnitt — null ohne Abschnitte.
+  final int? abschnitt;
   final String artikelName;
   final String artikelNummer;
 
@@ -44,13 +59,13 @@ class GeplanteProduktion {
   /// Die geplante Fertigware — null, wenn die Produktion ohne sie geplant
   /// wurde (dann steht dort 0).
   double? get fertigKg {
-    final f = task.fertigMengeKg;
+    final f = (wurzel ?? task).fertigMengeKg;
     return f != null && f > 0 ? f : null;
   }
 
   /// Die geplante Fleischeinwaage — null, wenn keine geplant ist.
   double? get fleischKg {
-    final f = task.fleischMengeKg;
+    final f = (wurzel ?? task).fleischMengeKg;
     return f != null && f > 0 ? f : null;
   }
 
@@ -75,13 +90,68 @@ Future<Map<DateTime, List<GeplanteProduktion>>> geplanteProduktionenLaden(
 ) async {
   // Nur Ketten-Wurzeln: sie tragen die Fertigmenge und stehen für die
   // gesamte Produktion.
-  final tasks = await (db.select(db.productionTasks)
-        ..where((t) => t.deletedAt.isNull())
-        ..where((t) => t.parentTaskId.isNull())
-        ..where((t) => t.datum.isBiggerOrEqualValue(von))
-        ..where((t) => t.datum.isSmallerThanValue(bisExkl))
-        ..where((t) => t.status.isNotIn(const ['storniert'])))
-      .get();
+  final tasks = [
+    ...await (db.select(db.productionTasks)
+          ..where((t) => t.deletedAt.isNull())
+          ..where((t) => t.parentTaskId.isNull())
+          ..where((t) => t.datum.isBiggerOrEqualValue(von))
+          ..where((t) => t.datum.isSmallerThanValue(bisExkl))
+          ..where((t) => t.status.isNotIn(const ['storniert'])))
+        .get(),
+  ];
+
+  // Artikel mit Abschnitten: Die Erfassung hängt am ersten erfassten
+  // Abschnitt, sein Tag ist der Tag der Produktion — nicht der der Wurzel
+  // (etwa wenn am Vortag gekuttert wird).
+  final abschnitte = await abschnitteAllerArtikelFuerErfassung(db);
+  final mitAnker = <ProductionTask>[];
+  final wurzelZu = <String, ProductionTask>{};
+  final abschnittVon = <String, int>{};
+  if (abschnitte.isNotEmpty) {
+    // Wurzeln (auch außerhalb des Zeitraums) der Anker im Zeitraum — und
+    // die Anker der Wurzeln im Zeitraum.
+    final kandidaten = await (db.select(db.productionTasks)
+          ..where((t) => t.deletedAt.isNull())
+          ..where((t) => t.abschnitt.isNotNull())
+          ..where((t) => t.productId.isIn(abschnitte.keys))
+          ..where(
+            (t) => t.datum.isBiggerOrEqualValue(tagPlus(von, -60)),
+          )
+          ..where((t) => t.datum.isSmallerThanValue(tagPlus(bisExkl, 60)))
+          ..where((t) => t.status.isNotIn(const ['storniert'])))
+        .get();
+    final wurzelVon = await ErledigtService.wurzeln(db, kandidaten);
+    final anker = await ErledigtService.erfassungsAnker(
+      db,
+      {
+        for (final w in wurzelVon.values) w.id: w,
+        for (final t in tasks) t.id: t,
+      },
+      abschnitte,
+    );
+    final ankerIds = {for (final a in anker.values) a.id};
+    // Wurzeln mit eigenem Anker fallen weg — für sie steht der Anker.
+    tasks.removeWhere(
+      (t) => anker.containsKey(t.id) && anker[t.id]!.id != t.id,
+    );
+    for (final MapEntry(key: wurzelId, value: a) in anker.entries) {
+      if (a.datum.isBefore(von) || !a.datum.isBefore(bisExkl)) continue;
+      final w = [
+        ...wurzelVon.values,
+        ...tasks,
+      ].where((x) => x.id == wurzelId).firstOrNull;
+      if (w != null && w.id != a.id) wurzelZu[a.id] = w;
+      abschnittVon[a.id] = a.abschnitt ?? 1;
+      mitAnker.add(a);
+    }
+    for (final t in tasks) {
+      if (abschnitte[t.productId] case final a?
+          when !ankerIds.contains(t.id)) {
+        abschnittVon[t.id] = ersterErfassterAbschnitt(a) ?? 1;
+      }
+    }
+  }
+  tasks.addAll(mitAnker.where((a) => !tasks.any((t) => t.id == a.id)));
 
   if (tasks.isEmpty) return {};
 
@@ -89,6 +159,8 @@ Future<Map<DateTime, List<GeplanteProduktion>>> geplanteProduktionenLaden(
   // Kinder derselben Abteilung an der Wurzel — die Rohware ist ihre Summe.
   final rohware = {for (final t in tasks) t.id: t.mengeKg};
   final abteilung = {for (final t in tasks) t.id: t.abteilung};
+  // Der nächste Abschnitt in derselben Abteilung ist kein Teil.
+  final abschnittDes = {for (final t in tasks) t.id: t.abschnitt};
   final teile = await (db.select(db.productionTasks)
         ..where((t) => t.parentTaskId.isIn(rohware.keys))
         ..where((t) => t.deletedAt.isNull())
@@ -96,7 +168,8 @@ Future<Map<DateTime, List<GeplanteProduktion>>> geplanteProduktionenLaden(
       .get();
   for (final teil in teile) {
     final wurzel = teil.parentTaskId!;
-    if (teil.abteilung == abteilung[wurzel]) {
+    if (teil.abteilung == abteilung[wurzel] &&
+        teil.abschnitt == abschnittDes[wurzel]) {
       rohware[wurzel] = rohware[wurzel]! + teil.mengeKg;
     }
   }
@@ -134,6 +207,8 @@ Future<Map<DateTime, List<GeplanteProduktion>>> geplanteProduktionenLaden(
             rohwareKg: rohware[t.id],
             einmessung: einmessung.standVon(t.productId),
             stichprobe: einmessung.stichprobe(t.id, t.productId),
+            wurzel: wurzelZu[t.id],
+            abschnitt: abschnittVon[t.id],
           ),
         );
   }
@@ -143,4 +218,19 @@ Future<Map<DateTime, List<GeplanteProduktion>>> geplanteProduktionenLaden(
     liste.sort((a, b) => a.artikelName.compareTo(b.artikelName));
   }
   return gruppen;
+}
+
+/// Die Abschnitte aller Artikel mit Zwischenabschluss — wie
+/// `abschnitteAllerArtikel` in fertigware_offen.dart, hier ohne dessen
+/// Abhängigkeiten.
+Future<Map<String, List<Abschnitt>>> abschnitteAllerArtikelFuerErfassung(
+  AppDatabase db,
+) async {
+  final markiert = await (db.select(db.productSteps)
+        ..where((s) => s.deletedAt.isNull())
+        ..where((s) => s.abschnittOhneErfassung.equals(true)))
+      .get();
+  final kandidaten = {for (final s in markiert) s.productId};
+  if (kandidaten.isEmpty) return const {};
+  return ErledigtService.abschnitteJeArtikel(db, kandidaten);
 }

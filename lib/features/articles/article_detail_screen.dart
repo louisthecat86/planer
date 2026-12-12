@@ -26,6 +26,7 @@ import '../whiteboard/whiteboard_provider.dart'
     show
         HistorienLeistung,
         Leistungsdaten,
+        abschnittLeistung,
         ausbeuteAusProduktionen,
         historienLeistung,
         kLetzteProduktionen,
@@ -532,16 +533,33 @@ class _StepsList extends ConsumerWidget {
     Kettenbau bau,
     Iterable<int> stationen,
   ) async {
+    // Ein Zwischenabschluss teilt auch eine Station: Jeder Abschnitt hat
+    // seine eigenen Leistungsdaten (wie in der Planung).
+    final abschnitte = abschnitteVon(bau.steps);
+    final geteilt = abschnitte.length > 1;
+    final erster = ersterErfassterAbschnitt(abschnitte);
+    final jeSchritt = abschnittJeSchritt(bau.steps);
     final eintraege = [
       for (final k in stationen)
         if (_abteilungAus(bau.stationen[k].first.abteilung)
             case final abteilung?)
-          (
-            nummer: k + 1,
-            abteilung: abteilung,
-            erster: bau.stationen[k].first,
-            schritte: bau.stationen[k],
-          ),
+          for (final teil in _nachAbschnitten(bau.stationen[k], jeSchritt))
+            (
+              nummer: k + 1,
+              abteilung: abteilung,
+              erster: teil.first,
+              schritte: teil,
+              abschnitt: geteilt
+                  ? abschnitte[(jeSchritt[teil.first.id] ?? 1) - 1]
+                  : null,
+              ersterImAbschnitt: geteilt &&
+                  abschnitte[(jeSchritt[teil.first.id] ?? 1) - 1]
+                          .schritte
+                          .first
+                          .id ==
+                      teil.first.id,
+              ersterErfasster: erster,
+            ),
     ];
     if (eintraege.isEmpty) return;
     // Vor dem await holen: Nach dem Speichern steht die Ansicht neu.
@@ -726,4 +744,22 @@ class _StepsList extends ConsumerWidget {
       },
     );
   }
+}
+
+/// Teilt [station] an den Grenzen ihrer Abschnitte ([jeSchritt]: Schritt-
+/// ID → Abschnitt) — ohne Abschnitte bleibt sie ganz.
+List<List<ProductStep>> _nachAbschnitten(
+  List<ProductStep> station,
+  Map<String, int> jeSchritt,
+) {
+  final teile = <List<ProductStep>>[];
+  for (final s in station) {
+    if (teile.isNotEmpty &&
+        jeSchritt[teile.last.first.id] == jeSchritt[s.id]) {
+      teile.last.add(s);
+    } else {
+      teile.add([s]);
+    }
+  }
+  return teile;
 }

@@ -467,7 +467,7 @@ class _FertigwareNachtragen extends ConsumerWidget {
 
     return Bereich(
       key: const ValueKey('fertigware-nachtragen'),
-      titel: 'Folgeschritt offen',
+      titel: 'Teil offen',
       icon: Icons.subdirectory_arrow_right,
       untertitel: '${offen.length} '
           '${offen.length == 1 ? 'Produktion' : 'Produktionen'} '
@@ -503,7 +503,8 @@ class _FertigwareNachtragen extends ConsumerWidget {
                   ),
                   const SizedBox(width: 12),
                   Text(
-                    '${Format.kg(o.eintrag.kgRohware ?? 0)} Rohware',
+                    '${Format.kg(o.eintrag.kgRohware ?? 0)} Rohware · '
+                    'Teil ${o.abschnitt.nummer} fehlt',
                     style: zahlen?.copyWith(color: grau),
                   ),
                   const SizedBox(width: 12),
@@ -511,7 +512,7 @@ class _FertigwareNachtragen extends ConsumerWidget {
                     key: ValueKey('nachtragen-${o.eintrag.id}'),
                     onPressed: () => nachtragen(o),
                     icon: const Icon(Icons.edit_note, size: 18),
-                    label: const Text('Folgeschritt erfassen'),
+                    label: Text('Teil ${o.abschnitt.nummer} erfassen'),
                     style: FilledButton.styleFrom(
                       visualDensity: VisualDensity.compact,
                     ),

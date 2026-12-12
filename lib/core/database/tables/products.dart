@@ -237,7 +237,7 @@ class Products extends Table {
   /// Wo die Linie nach dem Auflegen endet — was die Erfassung als drittes
   /// Zeitfeld zeigt: `vpk` (oder null) „Ende VPK", `abkuehlen`
   /// „Ende Abkühlen" (etwa wenn nach dem Froster noch geschnitten,
-  /// geschockt oder gekocht wird). Siehe `LinienEnde`.
+  /// geschockt oder gekocht wird).
   TextColumn get linienEnde => text().nullable()();
 
   /// Die Fertigware steht erst später fest (z. B. nach dem Kochen im

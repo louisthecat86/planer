@@ -108,12 +108,17 @@ class ProductSteps extends Table {
 
   TextColumn get notizen => text().nullable()();
 
-  /// Nach diesem Schritt liegt der **Zwischenabschluss**: Hier endet der
-  /// erste Abschnitt der Produktion (die Linie), alles danach ist der
-  /// Folgeschritt — eigene Karte im Board, eigene Erfassung, oft am
-  /// Folgetag. Höchstens ein Schritt je Artikel trägt ihn; am letzten
-  /// Schritt zählt er nicht. null: nein.
+  /// Nach diesem Schritt liegt ein **Zwischenabschluss**: Hier endet ein
+  /// Abschnitt der Produktion, der nächste beginnt — eigene Karte im
+  /// Board, eigene Erfassung, oft an einem anderen Tag. Beliebig viele
+  /// Schritte können ihn tragen; am letzten zählt er nicht. null: nein.
   BoolColumn get zwischenabschlussDanach => boolean().nullable()();
+
+  /// Am Schritt mit Zwischenabschluss: Der Abschnitt, der hier endet, wird
+  /// nicht erfasst — etwa das Herstellen der Wurst vor der Bratstraße. Er
+  /// steht im Board und rechnet nur mit seinen Leistungsdaten; am Handy
+  /// gibt es für ihn keine Karte. null: er wird erfasst.
+  BoolColumn get abschnittOhneErfassung => boolean().nullable()();
 
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();

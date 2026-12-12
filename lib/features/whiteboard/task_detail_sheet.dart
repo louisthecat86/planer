@@ -182,7 +182,8 @@ class _TaskDetailSheetState extends ConsumerState<_TaskDetailSheet> {
       productId: task.productId,
       abteilung: task.abteilung,
       maschineId: task.maschineId,
-      folgeschritt: task.folgeschritt ?? false,
+      abschnitt:
+          task.abschnitt ?? ((task.folgeschritt ?? false) ? 2 : null),
     );
     if (modell == null || !mounted) return;
     setState(() => _modell = modell);
@@ -386,6 +387,7 @@ class _TaskDetailSheetState extends ConsumerState<_TaskDetailSheet> {
                   parentTaskId: Value(kettenAnker),
                   notizen: Value(task.notizen),
                   folgeschritt: Value(task.folgeschritt),
+                  abschnitt: Value(task.abschnitt),
                 ),
               );
         }

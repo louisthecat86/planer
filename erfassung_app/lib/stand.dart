@@ -712,12 +712,17 @@ class Erfassungsstand {
         abteilungFarbe: m?.abteilungFarbe,
         anlage: m?.name ?? n.maschine,
         felder: m?.felder ?? const [],
-        // Hinter einem Schritt des Folgeschritts gehört sie dazu.
+        // Hinter einem Schritt gehört sie zu dessen Abschnitt.
         folgeschritt: switch (n.nachSchrittId) {
           final nach? => artikel.schrittMit(nach)?.folgeschritt ??
               neu[nach]?.folgeschritt ??
               false,
           null => false,
+        },
+        abschnitt: switch (n.nachSchrittId) {
+          final nach? =>
+            artikel.schrittMit(nach)?.abschnitt ?? neu[nach]?.abschnitt,
+          null => artikel.schritte.firstOrNull?.abschnitt,
         },
       );
       final nach = n.nachSchrittId;
@@ -747,6 +752,7 @@ class Erfassungsstand {
               prozessschritt: s.prozessschritt,
               felder: s.felder,
               folgeschritt: s.folgeschritt,
+              abschnitt: s.abschnitt,
             ),
             neu: neu.containsKey(id),
             entfernt: weg,

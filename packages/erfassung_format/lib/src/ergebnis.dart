@@ -62,8 +62,10 @@ class ErfassungsErgebnis {
         // geplante Rohware als gewogene ein.
         ...dateiKopf(
           DateiArt.ergebnis,
-          version: produktionen.any((p) => p.mitFolgeschritt)
+          version: produktionen.any((p) => p.abschnitt != null)
               ? kFormatVersion
+              : produktionen.any((p) => p.mitFolgeschritt)
+              ? kFormatVersionMitFolgeschritt
               : produktionen.any((p) => p.nurFertigware)
               ? kFormatVersionMitNachtrag
               : produktionen.any((p) => p.nurZeiten)
@@ -170,7 +172,12 @@ class ErfassteProduktion {
     this.folgeschritt = false,
     this.kettenId,
     this.folgeTag,
+    this.abschnitt,
   });
+
+  /// Bei Abschnitten: welcher erfasst ist — beim Folgeschritt und beim
+  /// Nachtrag. null aus älteren Apps: der bisherige Folgeschritt (2).
+  final int? abschnitt;
 
   /// Der Auftrag (Wurzel der Kette) aus dem Paket.
   final String produktionId;
@@ -266,6 +273,7 @@ class ErfassteProduktion {
         if (folgeschritt) 'folgeschritt': true,
         if (kettenId != null) 'kettenId': kettenId,
         if (folgeTag != null) 'folgeTag': tagText(folgeTag!),
+        if (abschnitt != null) 'abschnitt': abschnitt,
         'erfasstAm': erfasstAm.toIso8601String(),
       };
 
@@ -293,6 +301,7 @@ class ErfassteProduktion {
       folgeTag: jsonTextOder(j, 'folgeTag') == null
           ? null
           : jsonTag(j, 'folgeTag', wo),
+      abschnitt: jsonGanzOder(j, 'abschnitt'),
     );
   }
 }

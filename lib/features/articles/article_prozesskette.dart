@@ -112,10 +112,10 @@ class _Prozesskette extends StatelessWidget {
     final stationen = bau.stationen;
     if (stationen.isEmpty) return _LeereKette(bau: bau);
     final grau = Theme.of(context).colorScheme.outline;
-
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
       children: [
+        _ErfassungsLegende(steps: bau.steps),
         _Luecke(bau: bau, vorStation: 0),
         for (var k = 0; k < stationen.length; k++) ...[
           _Station(
@@ -133,8 +133,6 @@ class _Prozesskette extends StatelessWidget {
             leistenFarbe: k + 1 < stationen.length
                 ? (_abteilungAus(stationen[k].first.abteilung)?.farbe ?? grau)
                 : null,
-            // Zwischen zwei Stationen kann der Zwischenabschluss sitzen.
-            nachSchritt: k + 1 < stationen.length ? stationen[k].last : null,
           ),
         ],
       ],
@@ -193,15 +191,10 @@ class _Luecke extends StatelessWidget {
     required this.bau,
     required this.vorStation,
     this.leistenFarbe,
-    this.nachSchritt,
   });
 
   final Kettenbau bau;
   final int vorStation;
-
-  /// Der Schritt vor der Lücke, wenn sie zwischen zwei Stationen liegt —
-  /// dort lässt sich der Zwischenabschluss setzen.
-  final ProductStep? nachSchritt;
 
   /// Farbe der Leiste, die hier zur nächsten Station weiterläuft — null:
   /// keine Leiste (vor der ersten und hinter der letzten Station).
@@ -221,7 +214,6 @@ class _Luecke extends StatelessWidget {
         final aktiv = zug != null;
         // Groß genug, um sie beim Ziehen zu treffen; beim Darüberziehen
         // öffnet sie sich.
-        final nach = nachSchritt;
         final hoehe = aktiv ? 46.0 : (farbe == null ? 14.0 : 30.0);
         return SizedBox(
           height: hoehe,
@@ -270,12 +262,7 @@ class _Luecke extends StatelessWidget {
                           ),
                         ),
                       )
-                    : nach == null
-                        ? const SizedBox.shrink()
-                        : Align(
-                            alignment: Alignment.centerLeft,
-                            child: _Zwischenabschluss(bau: bau, nach: nach),
-                          ),
+                    : const SizedBox.shrink(),
               ),
             ],
           ),
@@ -285,21 +272,20 @@ class _Luecke extends StatelessWidget {
   }
 }
 
-/// Setzt den Zwischenabschluss hinter [nachStepId] — oder nimmt ihn mit
-/// null heraus — und lädt die Kette neu.
-Future<void> _zwischenabschlussSetzen(
+/// Stellt die Anlage [stepId] auf „in der App erfassen" ([app]) oder
+/// „nach Leistungsdaten" — und lädt die Kette neu. Wo das wechselt,
+/// beginnt ein neuer Teil.
+Future<void> _appErfassenSetzen(
   BuildContext context,
   Kettenbau bau,
-  String? nachStepId,
-) async {
+  String stepId, {
+  required bool app,
+}) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final messenger = ScaffoldMessenger.of(context);
+  final db = container.read(databaseProvider);
   try {
-    await ProzesskettenService.setzeZwischenabschluss(
-      container.read(databaseProvider),
-      bau.productId,
-      nachStepId,
-    );
+    await ProzesskettenService.setzeAppErfassen(db, stepId, app: app);
   } catch (e) {
     messenger.showSnackBar(
       SnackBar(content: Text('Nicht gespeichert: ${fehlerText(e)}')),
@@ -307,118 +293,131 @@ Future<void> _zwischenabschlussSetzen(
     return;
   }
   container.read(autoBackupTriggerProvider).fireDebounced(
-        reason: nachStepId == null
-            ? 'Zwischenabschluss entfernt'
-            : 'Zwischenabschluss gesetzt',
+        reason:
+            app ? 'Anlage in der App erfassen' : 'Anlage nach Leistungsdaten',
       );
   container.invalidate(productStepsProvider(bau.productId));
 }
 
-/// Der Zwischenabschluss hinter dem Schritt [nach]: gesetzt eine Marke
-/// mit Kreuz zum Entfernen, sonst ein unauffälliger Knopf zum Setzen —
-/// oder, mit [pfeilFarbe], der Pfeil zwischen zwei Anlagen einer Station,
-/// der ihn beim Antippen setzt.
-class _Zwischenabschluss extends StatelessWidget {
-  const _Zwischenabschluss({
-    required this.bau,
-    required this.nach,
-    this.pfeilFarbe,
-  });
+/// Über der Kette: Was der Schalter an jeder Anlage bedeutet — und, wenn
+/// die Kette in Teile zerfällt, wie viele.
+class _ErfassungsLegende extends StatelessWidget {
+  const _ErfassungsLegende({required this.steps});
 
-  final Kettenbau bau;
-  final ProductStep nach;
-  final Color? pfeilFarbe;
-
-  static const _erklaerung = 'Zwischenabschluss: Hier endet Abschnitt 1 — '
-      'erfasst werden Rohware, Fleischeinwaage, Start, Ende Auflegen und '
-      '„Ende Abschnitt 1". Alles danach ist der Folgeschritt: eigene Karte '
-      'im Board, frei verschiebbar, eigene Erfassung (Start, Ende Auflegen, '
-      'Ende VPK, Fertigware).';
+  final List<ProductStep> steps;
 
   @override
   Widget build(BuildContext context) {
-    final f = AppFarben.von(context);
     final theme = Theme.of(context);
-    final i = zwischenabschlussIndex(bau.steps);
-    final gesetzt = i != null && bau.steps[i].id == nach.id;
+    final f = AppFarben.von(context);
+    final grau = theme.colorScheme.onSurfaceVariant;
+    final aktiv = [
+      for (final s in steps)
+        if (s.deletedAt == null) s,
+    ];
+    final teile = abschnitteVon(aktiv);
+    final keineApp = aktiv.isNotEmpty && !aktiv.any(inAppErfasst);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.info_outline, size: 14, color: grau),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Je Anlage: 📱 App — wird am Handy erfasst (Zeiten, '
+                  'Maschinen) · 📊 Leistung — nur nach Leistungsdaten '
+                  'geplant. Wo das wechselt, beginnt ein neuer Teil: '
+                  'eigene Karte im Board und am Handy.',
+                  style: TextStyle(fontSize: 11.5, color: grau),
+                ),
+              ),
+            ],
+          ),
+          if (teile.length > 1) ...[
+            const SizedBox(height: 4),
+            Text(
+              '${teile.length} Teile · erster in der App: Teil '
+              '${ersterErfassterAbschnitt(teile)} (Rohware, Fleisch) · '
+              'Fertigware: Teil ${letzterErfassterAbschnitt(teile)}',
+              key: const ValueKey('kette-teile'),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: f.info,
+              ),
+            ),
+          ],
+          if (keineApp) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Keine Anlage in der App — die Produktion wird wie bisher '
+              'als Ganzes erfasst.',
+              style: TextStyle(fontSize: 12, color: f.warnung),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
 
-    if (gesetzt) {
-      return Tooltip(
-        message: _erklaerung,
+/// Der Schalter an einer Anlage: 📱 in der App erfassen oder 📊 nach
+/// Leistungsdaten.
+class _ErfassungsSchalter extends StatelessWidget {
+  const _ErfassungsSchalter({
+    super.key,
+    required this.app,
+    required this.onTap,
+  });
+
+  final bool app;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final f = AppFarben.von(context);
+    final farbe = app ? f.info : theme.colorScheme.onSurfaceVariant;
+    return Tooltip(
+      message: app
+          ? 'Wird in der App erfasst (Zeiten, Maschineneinstellungen). '
+              'Antippen: nur nach Leistungsdaten planen.'
+          : 'Nur nach Leistungsdaten geplant, nicht in der App. '
+              'Antippen: in der App erfassen.',
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: AppMasse.ecken,
         child: Container(
-          key: ValueKey('zwischenabschluss-${nach.id}'),
-          padding: const EdgeInsets.fromLTRB(8, 2, 2, 2),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           decoration: BoxDecoration(
-            color: f.infoFlaeche,
+            color: farbe.withValues(alpha: 0.1),
             borderRadius: AppMasse.ecken,
-            border: Border.all(color: f.info),
+            border: Border.all(color: farbe.withValues(alpha: 0.5)),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.flag_outlined, size: 15, color: f.info),
-              const SizedBox(width: 4),
-              Text(
-                'Zwischenabschluss',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: f.info,
-                ),
+              Icon(
+                app ? Icons.smartphone : Icons.bar_chart,
+                size: 13,
+                color: farbe,
               ),
-              const SizedBox(width: 2),
-              InkWell(
-                borderRadius: AppMasse.ecken,
-                onTap: () => _zwischenabschlussSetzen(context, bau, null),
-                child: Tooltip(
-                  message: 'Zwischenabschluss entfernen',
-                  child: Padding(
-                    padding: const EdgeInsets.all(3),
-                    child: Icon(Icons.close, size: 14, color: f.info),
-                  ),
+              const SizedBox(width: 3),
+              Text(
+                app ? 'App' : 'Leistung',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: farbe,
                 ),
               ),
             ],
           ),
         ),
-      );
-    }
-
-    final farbe = pfeilFarbe;
-    if (farbe != null) {
-      return Tooltip(
-        message: 'Antippen: hier den Zwischenabschluss setzen',
-        child: InkWell(
-          key: ValueKey('zwischenabschluss-setzen-${nach.id}'),
-          borderRadius: AppMasse.ecken,
-          onTap: () => _zwischenabschlussSetzen(context, bau, nach.id),
-          child: Padding(
-            padding: const EdgeInsets.all(2),
-            child: Icon(
-              Icons.arrow_forward_rounded,
-              size: 18,
-              color: farbe.withValues(alpha: 0.7),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Tooltip(
-      message: _erklaerung,
-      child: TextButton.icon(
-        key: ValueKey('zwischenabschluss-setzen-${nach.id}'),
-        onPressed: () => _zwischenabschlussSetzen(context, bau, nach.id),
-        style: TextButton.styleFrom(
-          visualDensity: VisualDensity.compact,
-          minimumSize: const Size(0, 26),
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          foregroundColor: theme.colorScheme.onSurfaceVariant,
-          textStyle: const TextStyle(fontSize: 11.5),
-        ),
-        icon: const Icon(Icons.flag_outlined, size: 14),
-        label: const Text('Zwischenabschluss hier setzen'),
       ),
     );
   }
@@ -452,6 +451,19 @@ class _Station extends StatelessWidget {
     final farbe = abt?.farbe ?? theme.colorScheme.outline;
     final ziel = ZielStation(index);
     final istLetzte = index == bau.stationen.length - 1;
+    // Mit Abschnitten zählt der Ø der Produktionen nur im ersten erfassten
+    // — dort wird gemessen. Die übrigen rechnen mit Leistungsdaten.
+    final erster = ersterErfassterAbschnitt(abschnitteVon(bau.steps));
+    final gemessen = erster == null ||
+        abschnittJeSchritt(bau.steps)[station.first.id] == erster;
+    // Der Teil dieser Station — null, wenn die Kette nicht geteilt ist.
+    final teile = abschnitteVon(bau.steps);
+    final teil = teile.length < 2
+        ? null
+        : teile.firstWhere(
+            (a) => a.schritte.any((s) => s.id == station.first.id),
+            orElse: () => teile.first,
+          );
 
     return DragTarget<KettenZug>(
       onWillAcceptWithDetails: (d) => bau.umbau(d.data, ziel) != null,
@@ -518,9 +530,39 @@ class _Station extends StatelessWidget {
                         station: station,
                         abteilung: abt,
                         farbe: farbe,
-                        historie: historie,
+                        historie: gemessen ? historie : null,
                         onLeistungsdaten: onLeistungsdaten,
                       ),
+                      if (teil != null) ...[
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            StatusMarke(
+                              'Teil ${teil.nummer}/${teile.length}'
+                              '${teil.name == null ? '' : ' · ${teil.name}'}',
+                              key: ValueKey('station-teil-$index'),
+                              art: teil.erfassen
+                                  ? StatusArt.info
+                                  : StatusArt.neutral,
+                              icon: teil.erfassen
+                                  ? Icons.smartphone
+                                  : Icons.bar_chart,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                teil.erfasstText(teile),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                       const SizedBox(height: 10),
                       Wrap(
                         spacing: 4,
@@ -536,13 +578,11 @@ class _Station extends StatelessWidget {
                               maschine: maschinen[station[i].maschineId],
                               onUpdated: onUpdated,
                             ),
-                            // Zwischen zwei Anlagen: der Pfeil — antippen
-                            // setzt dort den Zwischenabschluss.
                             if (i < station.length - 1)
-                              _Zwischenabschluss(
-                                bau: bau,
-                                nach: station[i],
-                                pfeilFarbe: farbe,
+                              Icon(
+                                Icons.arrow_forward_rounded,
+                                size: 18,
+                                color: farbe.withValues(alpha: 0.7),
                               )
                             else
                               Icon(
@@ -835,6 +875,12 @@ class _AnlagenKachel extends StatelessWidget {
       nummer: nummer,
       farbe: farbe,
       maschine: maschine,
+      onErfassung: () => _appErfassenSetzen(
+        context,
+        bau,
+        step.id,
+        app: !inAppErfasst(step),
+      ),
       onTap: () => _zeigeSchrittDetail(
         context,
         productId: step.productId,
@@ -899,6 +945,7 @@ class _KachelInhalt extends ConsumerWidget {
     required this.farbe,
     required this.maschine,
     required this.onTap,
+    this.onErfassung,
   });
 
   final ProductStep step;
@@ -906,6 +953,9 @@ class _KachelInhalt extends ConsumerWidget {
   final Color farbe;
   final Machine? maschine;
   final VoidCallback onTap;
+
+  /// Schaltet zwischen 📱 App und 📊 Leistungsdaten um.
+  final VoidCallback? onErfassung;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1013,6 +1063,11 @@ class _KachelInhalt extends ConsumerWidget {
                                 : StatusArt.warnung),
                       ),
                     const Spacer(),
+                    _ErfassungsSchalter(
+                      key: ValueKey('anlage-erfassung-${step.id}'),
+                      app: inAppErfasst(step),
+                      onTap: onErfassung,
+                    ),
                     Icon(Icons.chevron_right, size: 18, color: grau),
                   ],
                 ),

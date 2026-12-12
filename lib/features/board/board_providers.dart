@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/abteilungen.dart';
+import '../../core/constants/linien_ende.dart';
 import '../../core/database/database.dart';
 import '../../core/providers/database_provider.dart';
 import '../../core/providers/daten_waechter.dart';
@@ -99,18 +100,38 @@ class BoardTask {
     this.erledigt,
     String? kettenId,
     required this.spurId,
-    this.folgeschritt = false,
-    this.abschnitt1 = false,
+    this.abschnitt,
+    this.abschnitte = 0,
+    this.abschnittErfassen = true,
+    this.abschnittName,
+    this.vorAbschnitt,
   }) : kettenId = kettenId ?? parentTaskId ?? id;
 
-  /// Die Karte gehört zu Abschnitt 1 einer Produktion, die in zwei
-  /// Schritte geteilt ist — ihr Folgeschritt steht als eigene Karte im
-  /// Board.
-  final bool abschnitt1;
+  /// Name des Abschnitts („Braten") — null ohne oder ohne Namen.
+  final String? abschnittName;
 
-  /// Die Karte gehört zum Folgeschritt — hinter dem Zwischenabschluss der
-  /// Prozesskette. Erledigt wird sie mit dessen Erfassung.
-  final bool folgeschritt;
+  /// Liegt ein früherer Abschnitt derselben Produktion an einem späteren
+  /// Tag, dessen Nummer — die Karte warnt dann. null, wenn die
+  /// Reihenfolge stimmt.
+  final int? vorAbschnitt;
+
+  /// Bei Artikeln mit Zwischenabschluss: der Abschnitt der Produktion, zu
+  /// dem die Karte gehört (1, 2, …) — jeder ist eine eigene Karte und
+  /// lässt sich für sich verschieben. null ohne Abschnitte.
+  final int? abschnitt;
+
+  /// Wie viele Abschnitte die Produktion hat — 0 ohne.
+  final int abschnitte;
+
+  /// Wird ihr Abschnitt erfasst? Sonst steht er nur im Board.
+  final bool abschnittErfassen;
+
+  /// „2/3" — null ohne Abschnitte.
+  String? get abschnittText =>
+      abschnitt == null || abschnitte < 2 ? null : '$abschnitt/$abschnitte';
+
+  /// Gehört die Karte zu einem Abschnitt nach dem ersten?
+  bool get folgeschritt => (abschnitt ?? 1) > 1;
 
   final String id;
   final String productId;
@@ -692,9 +713,72 @@ Future<List<BoardTask>> _ladeBoardTasks(
       ? await ErledigtService.stand(db, rows, wurzelVon: wurzelVon)
       : const <String, Erledigt>{};
   // Ketten mit Folgeschritt — auch wenn er außerhalb des Zeitraums liegt.
-  final geteilt = fuerAnzeige
-      ? await kettenMitFolgeschritt(db, {for (final t in rows) t.productId})
-      : const <String>{};
+  final abschnitte = fuerAnzeige
+      ? await ErledigtService.abschnitteJeArtikel(
+          db,
+          {for (final t in rows) t.productId},
+        )
+      : const <String, List<Abschnitt>>{};
+  int? abschnittVon(ProductionTask t) {
+    final a = abschnitte[t.productId];
+    if (a == null) return null;
+    // Aus der Zeit vor den Abschnitten: der Folgeschritt ist Abschnitt 2,
+    // alles andere Abschnitt 1.
+    final nr = t.abschnitt ?? ((t.folgeschritt ?? false) ? 2 : 1);
+    if (nr < 1) return 1;
+    return nr > a.length ? a.length : nr;
+  }
+
+  // Reihenfolge der Abschnitte: Liegt ein früherer Abschnitt derselben
+  // Produktion an einem späteren Tag? Jeder Abschnitt wandert für sich,
+  // da kann das passieren — die Karte warnt dann, verhindert wird nichts.
+  final vorAbschnittVon = <String, int>{};
+  final mitAbschnitten = {
+    for (final e in abschnitte.entries)
+      if (e.value.length > 1) e.key,
+  };
+  if (mitAbschnitten.isNotEmpty) {
+    final umfeld = <ProductionTask>[];
+    for (final block in _idBloecke(mitAbschnitten)) {
+      umfeld.addAll(
+        await (db.select(db.productionTasks)
+              ..where((t) => t.deletedAt.isNull())
+              ..where((t) => t.productId.isIn(block))
+              ..where(
+                (t) => t.datum.isBiggerOrEqualValue(tagPlus(startInkl, -60)),
+              )
+              ..where((t) => t.datum.isSmallerThanValue(tagPlus(endeExkl, 60)))
+              ..where((t) => t.status.isNotIn(const ['storniert'])))
+            .get(),
+      );
+    }
+    final wurzelUmfeld = await ErledigtService.wurzeln(db, umfeld);
+    // Je Kette und Abschnitt der späteste Tag.
+    final spaetester = <String, Map<int, DateTime>>{};
+    for (final t in umfeld) {
+      final nr = abschnittVon(t);
+      if (nr == null) continue;
+      final kette = wurzelUmfeld[t.id]?.id ?? t.id;
+      final tag = DateTime(t.datum.year, t.datum.month, t.datum.day);
+      final m = spaetester[kette] ??= <int, DateTime>{};
+      final alt = m[nr];
+      if (alt == null || tag.isAfter(alt)) m[nr] = tag;
+    }
+    for (final t in rows) {
+      final nr = abschnittVon(t);
+      if (nr == null || nr < 2) continue;
+      final m = spaetester[wurzelVon[t.id]?.id ?? t.id];
+      if (m == null) continue;
+      final tag = DateTime(t.datum.year, t.datum.month, t.datum.day);
+      for (var j = nr - 1; j >= 1; j--) {
+        final d = m[j];
+        if (d != null && d.isAfter(tag)) {
+          vorAbschnittVon[t.id] = j;
+          break;
+        }
+      }
+    }
+  }
 
   final perRow = <BoardTask>[];
   for (final t in rows) {
@@ -719,9 +803,17 @@ Future<List<BoardTask>> _ladeBoardTasks(
         erledigt: erledigtStand[t.id],
         kettenId: wurzelVon[t.id]?.id,
         spurId: _spurKey(abteilung.dbValue, t.maschineId, anlagenSpuren),
-        folgeschritt: t.folgeschritt ?? false,
-        abschnitt1: !(t.folgeschritt ?? false) &&
-            geteilt.contains(wurzelVon[t.id]?.id ?? t.id),
+        abschnitt: abschnittVon(t),
+        abschnitte: abschnitte[t.productId]?.length ?? 0,
+        abschnittErfassen: switch (abschnittVon(t)) {
+          final nr? => abschnitte[t.productId]![nr - 1].erfassen,
+          null => true,
+        },
+        abschnittName: switch (abschnittVon(t)) {
+          final nr? => abschnitte[t.productId]![nr - 1].name,
+          null => null,
+        },
+        vorAbschnitt: vorAbschnittVon[t.id],
       ),
     );
   }
@@ -735,7 +827,7 @@ Future<List<BoardTask>> _ladeBoardTasks(
   final gruppen = <String, List<BoardTask>>{};
   for (final bt in perRow) {
     final key = '${bt.productId}|${bt.kettenId}|${bt.abteilung.dbValue}'
-        '|${bt.datum.toIso8601String()}|${bt.folgeschritt}';
+        '|${bt.datum.toIso8601String()}|${bt.abschnitt}';
     (gruppen[key] ??= []).add(bt);
   }
 
@@ -777,8 +869,14 @@ Future<List<BoardTask>> _ladeBoardTasks(
         erledigt: _erledigtGebuendelt(g),
         kettenId: g.first.kettenId,
         spurId: g.first.spurId,
-        folgeschritt: g.first.folgeschritt,
-        abschnitt1: g.first.abschnitt1,
+        abschnitt: g.first.abschnitt,
+        abschnitte: g.first.abschnitte,
+        abschnittErfassen: g.first.abschnittErfassen,
+        abschnittName: g.first.abschnittName,
+        vorAbschnitt: [
+          for (final t in g)
+            if (t.vorAbschnitt != null) t.vorAbschnitt,
+        ].firstOrNull,
       ),
     );
   }
@@ -1507,50 +1605,4 @@ WeekBoard wochenboardAusArchiv(
     cells: cells,
     kettenNachbarn: nachbarn,
   );
-}
-
-/// Die Wurzeln der Ketten der Artikel [artikelIds], die einen
-/// Folgeschritt haben — Produktionen, die in zwei Schritte geteilt sind.
-Future<Set<String>> kettenMitFolgeschritt(
-  AppDatabase db,
-  Set<String> artikelIds,
-) async {
-  if (artikelIds.isEmpty) return const {};
-  final folge = <ProductionTask>[];
-  for (final block in _idBloecke(artikelIds)) {
-    folge.addAll(
-      await (db.select(db.productionTasks)
-            ..where((t) => t.deletedAt.isNull())
-            ..where((t) => t.folgeschritt.equals(true))
-            ..where((t) => t.productId.isIn(block)))
-          .get(),
-    );
-  }
-  if (folge.isEmpty) return const {};
-  final wurzelVon = await ErledigtService.wurzeln(db, folge);
-  return {
-    for (final t in folge)
-      if (wurzelVon[t.id] case final w? when w.id != t.id) w.id,
-  };
-}
-
-/// Die übrigen Aufträge des Folgeschritts, zu dem [task] gehört — ohne
-/// seine eigenen. Leer, wenn [task] kein Folgeschritt ist.
-Future<List<ProductionTask>> weitereFolgeschritte(
-  AppDatabase db,
-  BoardTask task,
-) async {
-  if (!task.folgeschritt) return const [];
-  final folge = await (db.select(db.productionTasks)
-        ..where((t) => t.deletedAt.isNull())
-        ..where((t) => t.folgeschritt.equals(true))
-        ..where((t) => t.productId.equals(task.productId))
-        ..where((t) => t.id.isNotIn(task.mitgliederIds)))
-      .get();
-  if (folge.isEmpty) return const [];
-  final wurzelVon = await ErledigtService.wurzeln(db, folge);
-  return [
-    for (final t in folge)
-      if (wurzelVon[t.id]?.id == task.kettenId) t,
-  ];
 }

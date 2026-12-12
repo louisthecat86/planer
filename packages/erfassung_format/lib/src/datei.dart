@@ -16,7 +16,12 @@ const String kFormatName = 'planer-erfassung';
 /// 6 → eine Produktion kann ein Nachtrag der Fertigware sein
 /// 7 → der Folgeschritt nach dem Zwischenabschluss: im Paket als eigene
 ///     Produktion, im Ergebnis mit seinen Zeiten
-const int kFormatVersion = 7;
+/// 8 → mehrere Abschnitte: jede Produktion und jeder Schritt mit der
+///     Nummer seines Abschnitts
+const int kFormatVersion = 8;
+
+/// Die Fassung mit einem Folgeschritt, aber ohne Nummern der Abschnitte.
+const int kFormatVersionMitFolgeschritt = 7;
 
 /// Die Fassung mit Nachtrag der Fertigware, aber ohne Folgeschritt.
 const int kFormatVersionMitNachtrag = 6;

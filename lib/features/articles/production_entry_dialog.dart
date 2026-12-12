@@ -33,10 +33,11 @@ import 'article_detail_providers.dart'
 /// Aus diesen Zeilen stammen Ausbeute und Leistung der Planung (Ø der
 /// letzten zehn Produktionen).
 ///
-/// Hat der Artikel einen Zwischenabschluss in der Prozesskette, steht der
-/// Folgeschritt als eigener Teil darunter — mit eigenem Tag, eigenen
-/// Zeiten und der Fertigware. Er kann leer bleiben und später ergänzt
-/// werden; bis dahin ist die Produktion teilabgeschlossen.
+/// Hat der Artikel Zwischenabschlüsse in der Prozesskette, gehört der
+/// obere Teil zum ersten erfassten Abschnitt; jeder weitere erfasste
+/// steht als eigener Teil darunter — mit eigenem Tag und eigenen Zeiten,
+/// der letzte mit der Fertigware. Sie können leer bleiben und später
+/// ergänzt werden; bis dahin ist die Produktion teilabgeschlossen.
 class ProductionEntryDialog extends ConsumerStatefulWidget {
   const ProductionEntryDialog({
     super.key,
@@ -103,11 +104,20 @@ class _ProductionEntryDialogState
   final _endController = TextEditingController();
   final _vpkController = TextEditingController();
   final _notizenController = TextEditingController();
-  // Folgeschritt
-  DateTime? _folgeDatum;
-  final _folgeStartController = TextEditingController();
-  final _folgeEndController = TextEditingController();
-  final _folgeVpkController = TextEditingController();
+  // Weitere Abschnitte — je Nummer, angelegt, sobald sie gebraucht werden.
+  final Map<int, _AbschnittFelder> _abschnittFelder = {};
+
+  _AbschnittFelder _felder(int nummer) =>
+      _abschnittFelder.putIfAbsent(nummer, () {
+        final e = widget.existing;
+        final z = e == null ? null : abschnittZeitenNr(e, nummer);
+        return _AbschnittFelder(
+          tag: z?.tag,
+          start: z?.start,
+          ende: z?.ende,
+          bis: z?.bis,
+        );
+      });
 
   bool _saving = false;
 
@@ -126,10 +136,6 @@ class _ProductionEntryDialogState
       _endController.text = e.endzeit ?? '';
       _vpkController.text = e.endeVpk ?? '';
       _notizenController.text = e.notizen ?? '';
-      _folgeDatum = e.folgeDatum;
-      _folgeStartController.text = e.folgeStartzeit ?? '';
-      _folgeEndController.text = e.folgeEndzeit ?? '';
-      _folgeVpkController.text = e.folgeEndeVpk ?? '';
     } else {
       final d = widget.vorschlagDatum ?? DateTime.now();
       _datum = DateTime(d.year, d.month, d.day);
@@ -152,9 +158,9 @@ class _ProductionEntryDialogState
     _endController.dispose();
     _vpkController.dispose();
     _notizenController.dispose();
-    _folgeStartController.dispose();
-    _folgeEndController.dispose();
-    _folgeVpkController.dispose();
+    for (final f in _abschnittFelder.values) {
+      f.dispose();
+    }
     super.dispose();
   }
 
@@ -186,17 +192,6 @@ class _ProductionEntryDialogState
 
   String get _datumLabel => _tagText(_datum);
 
-  /// Ist am Folgeschritt etwas eingetragen?
-  bool get _folgeBegonnen =>
-      _folgeStartController.text.trim().isNotEmpty ||
-      _folgeEndController.text.trim().isNotEmpty ||
-      _folgeVpkController.text.trim().isNotEmpty;
-
-  /// Dauer des Folgeschritts von Start bis Ende Auflegen.
-  double? get _folgeMinuten => ProduktionErfassenService.produktionszeitMinuten(
-        _folgeStartController.text,
-        _folgeEndController.text,
-      );
 
   static String _fmtKg(double v) =>
       Format.zahl(v, nachkomma: v == v.roundToDouble() ? 0 : 1);
@@ -219,9 +214,9 @@ class _ProductionEntryDialogState
     }
   }
 
-  Future<void> _folgeDatumWaehlen() async {
+  Future<void> _tagWaehlen(_AbschnittFelder f) async {
     final morgen = DateTime.now().add(const Duration(days: 1));
-    final start = _folgeDatum ?? _datum;
+    final start = f.tag ?? _datum;
     final frueheste = DateTime(2020);
     final picked = await showDatePicker(
       context: context,
@@ -231,7 +226,7 @@ class _ProductionEntryDialogState
     );
     if (picked != null) {
       setState(
-        () => _folgeDatum = DateTime(picked.year, picked.month, picked.day),
+        () => f.tag = DateTime(picked.year, picked.month, picked.day),
       );
     }
   }
@@ -261,14 +256,26 @@ class _ProductionEntryDialogState
       return;
     }
     final fertig = _fertig;
-    final zwischen = hatZwischenabschluss(
+    final alle = abschnitteVon(
       ref.read(productStepsProvider(widget.productId)).valueOrNull ??
           const <ProductStep>[],
     );
-    // Der Folgeschritt zählt, sobald etwas an ihm steht — die Fertigware
-    // gehört dazu. Ohne Tag gilt der Tag der Produktion.
-    final mitFolge = zwischen &&
-        (_folgeBegonnen || (fertig != null && fertig > 0) || _folgeDatum != null);
+    final erster = ersterErfassterAbschnitt(alle);
+    // Ein weiterer Abschnitt zählt, sobald etwas an ihm steht — im letzten
+    // auch die Fertigware. Ohne Tag gilt der Tag der Produktion.
+    final abschnitte = erster == null
+        ? null
+        : [
+            for (final a in alle)
+              if (a.erfassen && a.nummer > erster)
+                if (_felder(a.nummer).zeiten(
+                  a.nummer,
+                  ersatzTag: _datum,
+                  mitFertigware: a.letzter && fertig != null && fertig > 0,
+                )
+                    case final z?)
+                  z,
+          ];
 
     setState(() => _saving = true);
     try {
@@ -284,14 +291,7 @@ class _ProductionEntryDialogState
         endeVpk: _vpkController.text,
         notizen: _notizenController.text,
         vorhandeneId: widget.existing?.id,
-        folge: !zwischen
-            ? null
-            : FolgeErfassung(
-                datum: mitFolge ? (_folgeDatum ?? _datum) : null,
-                startzeit: _folgeStartController.text,
-                endzeit: _folgeEndController.text,
-                endeVpk: _folgeVpkController.text,
-              ),
+        abschnitte: abschnitte,
       );
 
       ref
@@ -362,14 +362,30 @@ class _ProductionEntryDialogState
     final colors = theme.colorScheme;
     final k = _kennzahlen;
     final fertig = _fertig;
-    // Wie der Artikel erfasst wird: mit Zwischenabschluss in zwei
-    // Abschnitten — die Fertigware gehört dann zum Folgeschritt.
+    // Wie der Artikel erfasst wird: mit Zwischenabschlüssen in
+    // Abschnitten — die Fertigware gehört dann zum letzten.
     final schritte =
         ref.watch(productStepsProvider(widget.productId)).valueOrNull ??
             const <ProductStep>[];
-    final linienEnde = LinienEnde.von(schritte);
-    final zwischen = linienEnde == LinienEnde.abschnitt1;
-    final folgeMinuten = _folgeMinuten;
+    final alle = abschnitteVon(schritte);
+    final erster = ersterErfassterAbschnitt(alle);
+    final zwischen = erster != null && erster < alle.length;
+    final ersterAbschnitt = erster == null ? null : alle[erster - 1];
+    final endeText = ersterAbschnitt?.endeText ?? 'Ende VPK';
+    final weitere = [
+      for (final a in alle)
+        if (zwischen && a.erfassen && a.nummer > erster) a,
+    ];
+    // Aufgeklappt ist der nächste Abschnitt, dem noch etwas fehlt.
+    final naechster = weitere
+        .where(
+          (a) => !_felder(a.nummer).fertig(
+            letzter: a.letzter,
+            fertigText: _fertigController.text,
+          ),
+        )
+        .firstOrNull
+        ?.nummer;
     final fertigFeld = TextField(
       key: const ValueKey('erfassung-fertig'),
       controller: _fertigController,
@@ -510,7 +526,7 @@ class _ProductionEntryDialogState
                     child: TextField(
                       controller: _vpkController,
                       decoration: InputDecoration(
-                        labelText: linienEnde.bezeichnung,
+                        labelText: endeText,
                         hintText: '09:50',
                       ),
                     ),
@@ -520,7 +536,7 @@ class _ProductionEntryDialogState
               const SizedBox(height: 4),
               Text(
                 'Leistung und Produktionszeit zählen von Start bis Ende '
-                'Auflegen; ${linienEnde.bezeichnung} zählt für den '
+                'Auflegen; $endeText zählt für den '
                 'Nachlauf.',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -528,113 +544,27 @@ class _ProductionEntryDialogState
               ),
               const SizedBox(height: 14),
 
-              // Folgeschritt — nach dem Zwischenabschluss der Kette.
-              if (zwischen) ...[
-                Row(
-                  children: [
-                    Icon(
-                      Icons.subdirectory_arrow_right,
-                      size: 18,
-                      color: colors.primary,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Folgeschritt',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'nach dem Zwischenabschluss — darf leer bleiben und '
-                        'später ergänzt werden',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: InkWell(
-                        key: const ValueKey('folge-datum'),
-                        onTap: _folgeDatumWaehlen,
-                        borderRadius: AppMasse.ecken,
-                        child: InputDecorator(
-                          decoration: const InputDecoration(
-                            labelText: 'Tag',
-                            prefixIcon: Icon(Icons.event),
-                          ),
-                          child: Text(
-                            _tagText(_folgeDatum ?? _datum),
-                            style: _folgeDatum == null
-                                ? TextStyle(color: colors.onSurfaceVariant)
-                                : null,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(child: fertigFeld),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        key: const ValueKey('folge-start'),
-                        controller: _folgeStartController,
-                        decoration: const InputDecoration(
-                          labelText: 'Start Auflegen',
-                          hintText: '07:00',
-                        ),
-                        onChanged: (_) => setState(() {}),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextField(
-                        key: const ValueKey('folge-ende'),
-                        controller: _folgeEndController,
-                        decoration: const InputDecoration(
-                          labelText: 'Ende Auflegen',
-                          hintText: '08:30',
-                        ),
-                        onChanged: (_) => setState(() {}),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextField(
-                        key: const ValueKey('folge-vpk'),
-                        controller: _folgeVpkController,
-                        decoration: const InputDecoration(
-                          labelText: 'Ende VPK',
-                          hintText: '09:10',
-                        ),
-                        onChanged: (_) => setState(() {}),
-                      ),
-                    ),
-                  ],
-                ),
-                if (folgeMinuten != null) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    'Folgeschritt: ${Zeit.lang(folgeMinuten)} von Start bis '
-                    'Ende Auflegen.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
+              // Weitere Abschnitte — nach den Zwischenabschlüssen der Kette.
+              for (final a in weitere) ...[
+                _AbschnittTeil(
+                  abschnitt: a,
+                  alle: alle,
+                  felder: _felder(a.nummer),
+                  offen: _felder(a.nummer).offen ?? a.nummer == naechster,
+                  vollstaendig: _felder(a.nummer).fertig(
+                    letzter: a.letzter,
+                    fertigText: _fertigController.text,
                   ),
-                ],
+                  onUmschalten: () => setState(
+                    () => _felder(a.nummer).offen =
+                        !(_felder(a.nummer).offen ?? a.nummer == naechster),
+                  ),
+                  ersatzTag: _datum,
+                  tagText: _tagText,
+                  onTag: () => _tagWaehlen(_felder(a.nummer)),
+                  onChanged: () => setState(() {}),
+                  fertigFeld: a.letzter ? fertigFeld : null,
+                ),
                 const SizedBox(height: 14),
               ],
 
@@ -654,8 +584,8 @@ class _ProductionEntryDialogState
                 const SizedBox(height: 8),
                 if (zwischen)
                   const HinweisBox(
-                    'Ohne Folgeschritt ist die Produktion teilabgeschlossen. '
-                    'Sie steht dann unter „Folgeschritt offen" in der '
+                    'Bis zum letzten Teil ist die Produktion teilabgeschlossen. '
+                    'Sie steht dann unter „Teil offen" in der '
                     'Produktionserfassung — erst mit der Fertigware zählt '
                     'die Ausbeute.',
                     art: StatusArt.info,
@@ -810,6 +740,225 @@ class _Vorschau extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Die Eingaben eines weiteren Abschnitts.
+class _AbschnittFelder {
+  _AbschnittFelder({this.tag, String? start, String? ende, String? bis})
+      : start = TextEditingController(text: start ?? ''),
+        ende = TextEditingController(text: ende ?? ''),
+        bis = TextEditingController(text: bis ?? '');
+
+  DateTime? tag;
+
+  /// Aufgeklappt? null: wie vorgegeben — der nächste offene Abschnitt
+  /// auf, die anderen zu.
+  bool? offen;
+  final TextEditingController start;
+  final TextEditingController ende;
+  final TextEditingController bis;
+
+  /// Vollständig: Start und Ende Auflegen — im letzten auch die
+  /// Fertigware ([fertig]).
+  bool fertig({required bool letzter, required String fertigText}) =>
+      start.text.trim().isNotEmpty &&
+      ende.text.trim().isNotEmpty &&
+      (!letzter || fertigText.trim().isNotEmpty);
+
+  bool get begonnen =>
+      start.text.trim().isNotEmpty ||
+      ende.text.trim().isNotEmpty ||
+      bis.text.trim().isNotEmpty;
+
+  /// Was gespeichert wird — null, wenn nichts eingetragen ist (und die
+  /// Fertigware ihn nicht trägt).
+  AbschnittZeiten? zeiten(
+    int nummer, {
+    required DateTime ersatzTag,
+    required bool mitFertigware,
+  }) {
+    if (!begonnen && tag == null && !mitFertigware) return null;
+    String? leer(TextEditingController c) {
+      final t = c.text.trim();
+      return t.isEmpty ? null : t;
+    }
+
+    return AbschnittZeiten(
+      nummer: nummer,
+      tag: tag ?? ersatzTag,
+      start: leer(start),
+      ende: leer(ende),
+      bis: leer(bis),
+    );
+  }
+
+  void dispose() {
+    start.dispose();
+    ende.dispose();
+    bis.dispose();
+  }
+}
+
+/// Ein weiterer Abschnitt im Formular: Tag, Start, Ende Auflegen, Ende —
+/// im letzten mit der Fertigware.
+class _AbschnittTeil extends StatelessWidget {
+  const _AbschnittTeil({
+    required this.abschnitt,
+    required this.alle,
+    required this.felder,
+    required this.offen,
+    required this.vollstaendig,
+    required this.onUmschalten,
+    required this.ersatzTag,
+    required this.tagText,
+    required this.onTag,
+    required this.onChanged,
+    this.fertigFeld,
+  });
+
+  final Abschnitt abschnitt;
+  final List<Abschnitt> alle;
+  final _AbschnittFelder felder;
+
+  /// Aufgeklappt — zugeklappt steht nur die Kopfzeile mit dem Stand.
+  final bool offen;
+
+  /// Ist alles eingetragen (Start, Ende Auflegen, im letzten die
+  /// Fertigware)?
+  final bool vollstaendig;
+  final VoidCallback onUmschalten;
+  final DateTime ersatzTag;
+  final String Function(DateTime) tagText;
+  final VoidCallback onTag;
+  final VoidCallback onChanged;
+
+  /// Nur im letzten Abschnitt.
+  final Widget? fertigFeld;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final n = abschnitt.nummer;
+    final minuten = ProduktionErfassenService.produktionszeitMinuten(
+      felder.start.text,
+      felder.ende.text,
+    );
+    final tagFeld = InkWell(
+      key: ValueKey('abschnitt-$n-tag'),
+      onTap: onTag,
+      borderRadius: AppMasse.ecken,
+      child: InputDecorator(
+        decoration: const InputDecoration(
+          labelText: 'Tag',
+          prefixIcon: Icon(Icons.event),
+        ),
+        child: Text(
+          tagText(felder.tag ?? ersatzTag),
+          style: felder.tag == null
+              ? TextStyle(color: colors.onSurfaceVariant)
+              : null,
+        ),
+      ),
+    );
+    Widget zeit(TextEditingController c, String label, String kennung) =>
+        Expanded(
+          child: TextField(
+            key: ValueKey('abschnitt-$n-$kennung'),
+            controller: c,
+            decoration: InputDecoration(labelText: label, hintText: '07:00'),
+            onChanged: (_) => onChanged(),
+          ),
+        );
+
+    // Stand für die Kopfzeile: „✓ 06:00–08:00" oder was noch fehlt.
+    final s = felder.start.text.trim();
+    final e = felder.ende.text.trim();
+    final stand = vollstaendig
+        ? '✓ $s–$e'
+        : felder.begonnen
+            ? 'begonnen${s.isEmpty ? '' : ' · $s'}${e.isEmpty ? '' : '–$e'}'
+            : abschnitt.letzter
+                ? 'offen — mit Ende VPK und Fertigware'
+                : 'offen — darf später ergänzt werden';
+    final name = abschnitt.name;
+
+    final kopf = InkWell(
+      key: ValueKey('abschnitt-$n-kopf'),
+      onTap: onUmschalten,
+      borderRadius: AppMasse.ecken,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Icon(
+              vollstaendig ? Icons.check_circle_outline : Icons.flag_outlined,
+              size: 18,
+              color: vollstaendig ? AppFarben.von(context).ok : colors.primary,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              'Teil $n/${alle.length}${name == null ? '' : ' · $name'}',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                stand,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
+              ),
+            ),
+            Icon(
+              offen ? Icons.expand_less : Icons.expand_more,
+              size: 20,
+              color: colors.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!offen) return kopf;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        kopf,
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(child: tagFeld),
+            if (fertigFeld case final feld?) ...[
+              const SizedBox(width: 12),
+              Expanded(child: feld),
+            ],
+          ],
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            zeit(felder.start, 'Start Auflegen', 'start'),
+            const SizedBox(width: 12),
+            zeit(felder.ende, 'Ende Auflegen', 'ende'),
+            const SizedBox(width: 12),
+            zeit(felder.bis, abschnitt.endeText, 'bis'),
+          ],
+        ),
+        if (minuten != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            'Teil $n: ${Zeit.lang(minuten)} von Start bis Ende Auflegen.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

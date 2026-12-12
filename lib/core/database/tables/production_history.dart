@@ -77,6 +77,13 @@ class ProductionHistory extends Table {
   /// fertig.
   TextColumn get folgeEndeVpk => text().nullable()();
 
+  /// Seit Schema 46: die Zeiten aller weiteren Abschnitte als JSON-Liste
+  /// (`[{"nr":2,"tag":"2026-12-12","start":"07:00","ende":"08:30",
+  /// "bis":"09:10"}, …]`, siehe `AbschnittZeiten`). Die Zeilen ab
+  /// [startzeit] gehören zum ersten erfassten Abschnitt. Die `folge*`-
+  /// Spalten davor sind beim Update hierher übernommen.
+  TextColumn get abschnitte => text().nullable()();
+
   /// Herkunft der Zeile: 'import' (aus Excel geladen) oder 'app' (in der
   /// App erfasst). Steuert später, wie beim Export zurückgeschrieben wird.
   TextColumn get quelle =>

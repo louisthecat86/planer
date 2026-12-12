@@ -460,7 +460,7 @@ Future<void> produktionsMengenSpeichern(
     final menge = mengen[t.id];
     if (menge == null) continue;
     if (t.id == auftragId && auftrag.geplanteDauerMinuten.present) continue;
-    final folge = t.folgeschritt ?? false;
+    final folge = t.abschnitt ?? ((t.folgeschritt ?? false) ? 2 : null);
     final schluessel = '${t.abteilung}|${t.maschineId ?? ''}|$folge';
     if (!modelle.containsKey(schluessel)) {
       modelle[schluessel] = await ladeAbteilungsDauerModell(
@@ -468,7 +468,7 @@ Future<void> produktionsMengenSpeichern(
         productId: t.productId,
         abteilung: t.abteilung,
         maschineId: t.maschineId,
-        folgeschritt: folge,
+        abschnitt: folge,
       );
     }
     final d = modelle[schluessel]?.dauerFuer(menge);

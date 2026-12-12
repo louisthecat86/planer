@@ -121,9 +121,81 @@ class ErledigtService {
     return ergebnis;
   }
 
+  /// Die Abschnitte je Artikel aus [artikelIds] — nur die mit
+  /// Zwischenabschluss.
+  static Future<Map<String, List<Abschnitt>>> abschnitteJeArtikel(
+    AppDatabase db,
+    Iterable<String> artikelIds,
+  ) async {
+    final schritte = <ProductStep>[];
+    for (final block in _bloecke(artikelIds.toSet())) {
+      schritte.addAll(
+        await (db.select(db.productSteps)
+              ..where((s) => s.deletedAt.isNull())
+              ..where((s) => s.productId.isIn(block)))
+            .get(),
+      );
+    }
+    final jeArtikel = <String, List<ProductStep>>{};
+    for (final s in schritte) {
+      (jeArtikel[s.productId] ??= []).add(s);
+    }
+    return {
+      for (final MapEntry(:key, :value) in jeArtikel.entries)
+        if (abschnitteVon(value) case final a when a.length > 1) key: a,
+    };
+  }
+
+  /// Der Auftrag, an dem die Erfassung einer Kette hängt — je Wurzel aus
+  /// [wurzelIds]: bei Artikeln mit Abschnitten der früheste Auftrag des
+  /// ersten erfassten Abschnitts. Fehlt er (oder gibt es keine
+  /// Abschnitte), steht die Wurzel nicht in der Map — dann gilt sie
+  /// selbst. Sein Tag ist der Tag der Produktion.
+  static Future<Map<String, ProductionTask>> erfassungsAnker(
+    AppDatabase db,
+    Map<String, ProductionTask> wurzelnNachId,
+    Map<String, List<Abschnitt>> abschnitte,
+  ) async {
+    final artikel = {
+      for (final w in wurzelnNachId.values)
+        if (abschnitte.containsKey(w.productId)) w.productId,
+    };
+    if (artikel.isEmpty) return const {};
+    final mitAbschnitt = <ProductionTask>[];
+    for (final block in _bloecke(artikel)) {
+      mitAbschnitt.addAll(
+        await (db.select(db.productionTasks)
+              ..where((t) => t.deletedAt.isNull())
+              ..where((t) => t.abschnitt.isNotNull())
+              ..where((t) => t.productId.isIn(block))
+              ..where((t) => t.status.isNotIn(const ['storniert'])))
+            .get(),
+      );
+    }
+    if (mitAbschnitt.isEmpty) return const {};
+    final wurzelVon = await wurzeln(db, mitAbschnitt);
+    final anker = <String, ProductionTask>{};
+    for (final t in mitAbschnitt) {
+      final w = wurzelVon[t.id];
+      if (w == null || !wurzelnNachId.containsKey(w.id)) continue;
+      final erster = ersterErfassterAbschnitt(abschnitte[t.productId]!);
+      // Der erste Abschnitt hat oft keine Nummer (aus der Zeit vor den
+      // Abschnitten) — dann zählt die Wurzel.
+      if (erster == null || erster == 1 || t.abschnitt != erster) continue;
+      final bisher = anker[w.id];
+      if (bisher == null || t.datum.isBefore(bisher.datum)) anker[w.id] = t;
+    }
+    return anker;
+  }
+
   /// Die IDs der Aufträge aus [auftraege], deren Produktion erfasst ist:
-  /// Für den Artikel gibt es am Tag der Wurzel ihrer Kette eine
-  /// Erfassung.
+  /// Für den Artikel gibt es am Tag der Produktion eine Erfassung — am Tag
+  /// der Wurzel ihrer Kette, bei Artikeln mit Abschnitten am Tag ihres
+  /// ersten erfassten Abschnitts ([erfassungsAnker]).
+  ///
+  /// Bei Abschnitten zählt jeder für sich: Bis zum ersten erfassten
+  /// erledigt ihn die Erfassung, einen weiteren erst seine eigene
+  /// ([abschnittErledigt]).
   ///
   /// [wurzelVon]: schon ermittelte Wurzeln (siehe [wurzeln]) — spart das
   /// zweite Hochlaufen, wenn der Aufrufer sie ohnehin braucht.
@@ -135,12 +207,22 @@ class ErledigtService {
     final liste = auftraege.toList();
     if (liste.isEmpty) return <String>{};
     final wurzelVonAuftrag = wurzelVon ?? await wurzeln(db, liste);
+    final wurzelnNachId = {
+      for (final w in wurzelVonAuftrag.values) w.id: w,
+    };
+    final abschnitte = await abschnitteJeArtikel(
+      db,
+      {for (final w in wurzelnNachId.values) w.productId},
+    );
+    final anker = await erfassungsAnker(db, wurzelnNachId, abschnitte);
+    DateTime tagVon(ProductionTask w) =>
+        tagOhneZeit((anker[w.id] ?? w).datum);
 
     DateTime? von;
     DateTime? bis;
     final produkte = <String>{};
-    for (final w in wurzelVonAuftrag.values) {
-      final tag = tagOhneZeit(w.datum);
+    for (final w in wurzelnNachId.values) {
+      final tag = tagVon(w);
       if (von == null || tag.isBefore(von)) von = tag;
       if (bis == null || tag.isAfter(bis)) bis = tag;
       produkte.add(w.productId);
@@ -149,9 +231,7 @@ class ErledigtService {
     final abTag = von;
     final bisExkl = tagPlus(bis, 1);
 
-    final erfasst = <String>{};
-    // Mit erfasstem Folgeschritt — erst das macht dessen Karten erledigt.
-    final fertig = <String>{};
+    final zeileVon = <String, ProductionHistoryData>{};
     for (final block in _bloecke(produkte)) {
       final zeilen = await (db.select(db.productionHistory)
             ..where((h) => h.deletedAt.isNull())
@@ -160,18 +240,26 @@ class ErledigtService {
             ..where((h) => h.datum.isSmallerThanValue(bisExkl)))
           .get();
       for (final h in zeilen) {
-        erfasst.add(_schluessel(h.productId, h.datum));
-        if (folgeschrittErfasst(h)) fertig.add(_schluessel(h.productId, h.datum));
+        zeileVon.putIfAbsent(_schluessel(h.productId, h.datum), () => h);
       }
     }
 
-    return {
-      for (final t in liste)
-        if (wurzelVonAuftrag[t.id] case final w?
-            when ((t.folgeschritt ?? false) ? fertig : erfasst)
-                .contains(_schluessel(w.productId, w.datum)))
-          t.id,
-    };
+    final erfasst = <String>{};
+    for (final t in liste) {
+      final w = wurzelVonAuftrag[t.id];
+      if (w == null) continue;
+      final h = zeileVon[_schluessel(w.productId, tagVon(w))];
+      if (h == null) continue;
+      final a = abschnitte[t.productId];
+      // Aus der Zeit vor den Abschnitten: der Folgeschritt ist Abschnitt 2.
+      final nr = t.abschnitt ?? ((t.folgeschritt ?? false) ? 2 : null);
+      if (a == null || nr == null || nr < 1 || nr > a.length) {
+        erfasst.add(t.id);
+        continue;
+      }
+      if (abschnittErledigt(h, a[nr - 1], a)) erfasst.add(t.id);
+    }
+    return erfasst;
   }
 
   /// Je Auftrag aus [auftraege], ob und warum er erledigt ist. Offene

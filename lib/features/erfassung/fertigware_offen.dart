@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 import '../../core/constants/linien_ende.dart';
 import '../../core/database/database.dart';
+import '../../core/services/erledigt_service.dart';
 import '../../core/services/produktion_erfassen_service.dart'
     show kQuelleNurZeiten;
 import '../../core/utils/datum.dart';
@@ -24,56 +25,57 @@ import '../../core/utils/datum.dart';
 const int kFertigwareOffenTage = 30;
 
 /// Die IDs der Artikel mit Zwischenabschluss in der Prozesskette.
-Future<Set<String>> artikelMitZwischenabschluss(AppDatabase db) async {
+Future<Set<String>> artikelMitZwischenabschluss(AppDatabase db) async =>
+    (await abschnitteAllerArtikel(db)).keys.toSet();
+
+/// Die Abschnitte aller Artikel mit Zwischenabschluss, nach Artikel-ID.
+Future<Map<String, List<Abschnitt>>> abschnitteAllerArtikel(
+  AppDatabase db,
+) async {
   final markiert = await (db.select(db.productSteps)
         ..where((s) => s.deletedAt.isNull())
-        ..where((s) => s.zwischenabschlussDanach.equals(true)))
+        ..where((s) => s.abschnittOhneErfassung.equals(true)))
       .get();
   final kandidaten = {for (final s in markiert) s.productId};
   if (kandidaten.isEmpty) return const {};
-  // Am letzten Schritt zählt der Zwischenabschluss nicht — dafür die
-  // ganze Kette.
-  final schritte = await (db.select(db.productSteps)
-        ..where((s) => s.deletedAt.isNull())
-        ..where((s) => s.productId.isIn(kandidaten)))
-      .get();
-  final jeArtikel = <String, List<ProductStep>>{};
-  for (final s in schritte) {
-    (jeArtikel[s.productId] ??= []).add(s);
-  }
-  return {
-    for (final MapEntry(:key, :value) in jeArtikel.entries)
-      if (hatZwischenabschluss(value)) key,
-  };
+  return ErledigtService.abschnitteJeArtikel(db, kandidaten);
 }
 
-/// Eine teilabgeschlossene Produktion: Der erste Abschnitt ist erfasst,
-/// der Folgeschritt noch nicht.
+/// Eine teilabgeschlossene Produktion: Der erste erfasste Abschnitt ist
+/// erfasst, ein weiterer noch nicht.
 class OffeneFertigware {
   const OffeneFertigware({
     required this.eintrag,
     required this.artikelName,
     required this.artikelNummer,
+    required this.abschnitt,
+    required this.abschnitte,
   });
 
   final ProductionHistoryData eintrag;
   final String artikelName;
   final String artikelNummer;
+
+  /// Der nächste Abschnitt, der noch fehlt.
+  final Abschnitt abschnitt;
+
+  /// Alle Abschnitte des Artikels.
+  final List<Abschnitt> abschnitte;
 }
 
 /// Die Erfassungen der letzten [kFertigwareOffenTage] Tage vor [heute]
-/// (heute eingeschlossen) von Artikeln mit Zwischenabschluss, deren
-/// Folgeschritt noch fehlt — die älteste zuerst. Kurz-Erfassungen (nur
-/// Zeiten) gehören nicht dazu: Dort wird nichts gewogen.
+/// (heute eingeschlossen) von Artikeln mit Zwischenabschluss, denen noch
+/// ein erfasster Abschnitt fehlt — die älteste zuerst. Kurz-Erfassungen
+/// (nur Zeiten) gehören nicht dazu: Dort wird nichts gewogen.
 Future<List<OffeneFertigware>> offeneFertigwareLaden(
   AppDatabase db, {
   required DateTime heute,
 }) async {
-  final ids = await artikelMitZwischenabschluss(db);
-  if (ids.isEmpty) return const [];
+  final abschnitte = await abschnitteAllerArtikel(db);
+  if (abschnitte.isEmpty) return const [];
   final artikel = await (db.select(db.products)
         ..where((p) => p.deletedAt.isNull())
-        ..where((p) => p.id.isIn(ids)))
+        ..where((p) => p.id.isIn(abschnitte.keys)))
       .get();
   if (artikel.isEmpty) return const [];
   final jeId = {for (final a in artikel) a.id: a};
@@ -93,11 +95,15 @@ Future<List<OffeneFertigware>> offeneFertigwareLaden(
       .get();
   return [
     for (final h in zeilen)
-      if (h.quelle != kQuelleNurZeiten && !folgeschrittErfasst(h))
-        OffeneFertigware(
-          eintrag: h,
-          artikelName: jeId[h.productId]!.artikelbezeichnung,
-          artikelNummer: jeId[h.productId]!.artikelnummer,
-        ),
+      if (h.quelle != kQuelleNurZeiten)
+        if (naechsterOffenerAbschnitt(h, abschnitte[h.productId]!)
+            case final a?)
+          OffeneFertigware(
+            eintrag: h,
+            artikelName: jeId[h.productId]!.artikelbezeichnung,
+            artikelNummer: jeId[h.productId]!.artikelnummer,
+            abschnitt: a,
+            abschnitte: abschnitte[h.productId]!,
+          ),
   ];
 }

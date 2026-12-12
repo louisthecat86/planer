@@ -1137,7 +1137,7 @@ class Product extends DataClass implements Insertable<Product> {
   /// Wo die Linie nach dem Auflegen endet — was die Erfassung als drittes
   /// Zeitfeld zeigt: `vpk` (oder null) „Ende VPK", `abkuehlen`
   /// „Ende Abkühlen" (etwa wenn nach dem Froster noch geschnitten,
-  /// geschockt oder gekocht wird). Siehe `LinienEnde`.
+  /// geschockt oder gekocht wird).
   final String? linienEnde;
 
   /// Die Fertigware steht erst später fest (z. B. nach dem Kochen im
@@ -3764,6 +3764,15 @@ class $ProductStepsTable extends ProductSteps
           requiredDuringInsert: false,
           defaultConstraints: GeneratedColumn.constraintIsAlways(
               'CHECK ("zwischenabschluss_danach" IN (0, 1))'));
+  static const VerificationMeta _abschnittOhneErfassungMeta =
+      const VerificationMeta('abschnittOhneErfassung');
+  @override
+  late final GeneratedColumn<bool> abschnittOhneErfassung =
+      GeneratedColumn<bool>('abschnitt_ohne_erfassung', aliasedName, true,
+          type: DriftSqlType.bool,
+          requiredDuringInsert: false,
+          defaultConstraints: GeneratedColumn.constraintIsAlways(
+              'CHECK ("abschnitt_ohne_erfassung" IN (0, 1))'));
   static const VerificationMeta _createdAtMeta =
       const VerificationMeta('createdAt');
   @override
@@ -3814,6 +3823,7 @@ class $ProductStepsTable extends ProductSteps
         bratparameter,
         notizen,
         zwischenabschlussDanach,
+        abschnittOhneErfassung,
         createdAt,
         updatedAt,
         deletedAt
@@ -3986,6 +3996,12 @@ class $ProductStepsTable extends ProductSteps
           zwischenabschlussDanach.isAcceptableOrUnknown(
               data['zwischenabschluss_danach']!, _zwischenabschlussDanachMeta));
     }
+    if (data.containsKey('abschnitt_ohne_erfassung')) {
+      context.handle(
+          _abschnittOhneErfassungMeta,
+          abschnittOhneErfassung.isAcceptableOrUnknown(
+              data['abschnitt_ohne_erfassung']!, _abschnittOhneErfassungMeta));
+    }
     if (data.containsKey('created_at')) {
       context.handle(_createdAtMeta,
           createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
@@ -4061,6 +4077,9 @@ class $ProductStepsTable extends ProductSteps
       zwischenabschlussDanach: attachedDatabase.typeMapping.read(
           DriftSqlType.bool,
           data['${effectivePrefix}zwischenabschluss_danach']),
+      abschnittOhneErfassung: attachedDatabase.typeMapping.read(
+          DriftSqlType.bool,
+          data['${effectivePrefix}abschnitt_ohne_erfassung']),
       createdAt: attachedDatabase.typeMapping
           .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
       updatedAt: attachedDatabase.typeMapping
@@ -4146,12 +4165,17 @@ class ProductStep extends DataClass implements Insertable<ProductStep> {
   final String? bratparameter;
   final String? notizen;
 
-  /// Nach diesem Schritt liegt der **Zwischenabschluss**: Hier endet der
-  /// erste Abschnitt der Produktion (die Linie), alles danach ist der
-  /// Folgeschritt — eigene Karte im Board, eigene Erfassung, oft am
-  /// Folgetag. Höchstens ein Schritt je Artikel trägt ihn; am letzten
-  /// Schritt zählt er nicht. null: nein.
+  /// Nach diesem Schritt liegt ein **Zwischenabschluss**: Hier endet ein
+  /// Abschnitt der Produktion, der nächste beginnt — eigene Karte im
+  /// Board, eigene Erfassung, oft an einem anderen Tag. Beliebig viele
+  /// Schritte können ihn tragen; am letzten zählt er nicht. null: nein.
   final bool? zwischenabschlussDanach;
+
+  /// Am Schritt mit Zwischenabschluss: Der Abschnitt, der hier endet, wird
+  /// nicht erfasst — etwa das Herstellen der Wurst vor der Bratstraße. Er
+  /// steht im Board und rechnet nur mit seinen Leistungsdaten; am Handy
+  /// gibt es für ihn keine Karte. null: er wird erfasst.
+  final bool? abschnittOhneErfassung;
   final DateTime createdAt;
   final DateTime updatedAt;
   final DateTime? deletedAt;
@@ -4182,6 +4206,7 @@ class ProductStep extends DataClass implements Insertable<ProductStep> {
       this.bratparameter,
       this.notizen,
       this.zwischenabschlussDanach,
+      this.abschnittOhneErfassung,
       required this.createdAt,
       required this.updatedAt,
       this.deletedAt});
@@ -4250,6 +4275,9 @@ class ProductStep extends DataClass implements Insertable<ProductStep> {
     }
     if (!nullToAbsent || zwischenabschlussDanach != null) {
       map['zwischenabschluss_danach'] = Variable<bool>(zwischenabschlussDanach);
+    }
+    if (!nullToAbsent || abschnittOhneErfassung != null) {
+      map['abschnitt_ohne_erfassung'] = Variable<bool>(abschnittOhneErfassung);
     }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
@@ -4324,6 +4352,9 @@ class ProductStep extends DataClass implements Insertable<ProductStep> {
       zwischenabschlussDanach: zwischenabschlussDanach == null && nullToAbsent
           ? const Value.absent()
           : Value(zwischenabschlussDanach),
+      abschnittOhneErfassung: abschnittOhneErfassung == null && nullToAbsent
+          ? const Value.absent()
+          : Value(abschnittOhneErfassung),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       deletedAt: deletedAt == null && nullToAbsent
@@ -4369,6 +4400,8 @@ class ProductStep extends DataClass implements Insertable<ProductStep> {
       notizen: serializer.fromJson<String?>(json['notizen']),
       zwischenabschlussDanach:
           serializer.fromJson<bool?>(json['zwischenabschlussDanach']),
+      abschnittOhneErfassung:
+          serializer.fromJson<bool?>(json['abschnittOhneErfassung']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
@@ -4406,6 +4439,8 @@ class ProductStep extends DataClass implements Insertable<ProductStep> {
       'notizen': serializer.toJson<String?>(notizen),
       'zwischenabschlussDanach':
           serializer.toJson<bool?>(zwischenabschlussDanach),
+      'abschnittOhneErfassung':
+          serializer.toJson<bool?>(abschnittOhneErfassung),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'deletedAt': serializer.toJson<DateTime?>(deletedAt),
@@ -4439,6 +4474,7 @@ class ProductStep extends DataClass implements Insertable<ProductStep> {
           Value<String?> bratparameter = const Value.absent(),
           Value<String?> notizen = const Value.absent(),
           Value<bool?> zwischenabschlussDanach = const Value.absent(),
+          Value<bool?> abschnittOhneErfassung = const Value.absent(),
           DateTime? createdAt,
           DateTime? updatedAt,
           Value<DateTime?> deletedAt = const Value.absent()}) =>
@@ -4490,6 +4526,9 @@ class ProductStep extends DataClass implements Insertable<ProductStep> {
         zwischenabschlussDanach: zwischenabschlussDanach.present
             ? zwischenabschlussDanach.value
             : this.zwischenabschlussDanach,
+        abschnittOhneErfassung: abschnittOhneErfassung.present
+            ? abschnittOhneErfassung.value
+            : this.abschnittOhneErfassung,
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
         deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
@@ -4560,6 +4599,9 @@ class ProductStep extends DataClass implements Insertable<ProductStep> {
       zwischenabschlussDanach: data.zwischenabschlussDanach.present
           ? data.zwischenabschlussDanach.value
           : this.zwischenabschlussDanach,
+      abschnittOhneErfassung: data.abschnittOhneErfassung.present
+          ? data.abschnittOhneErfassung.value
+          : this.abschnittOhneErfassung,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
@@ -4595,6 +4637,7 @@ class ProductStep extends DataClass implements Insertable<ProductStep> {
           ..write('bratparameter: $bratparameter, ')
           ..write('notizen: $notizen, ')
           ..write('zwischenabschlussDanach: $zwischenabschlussDanach, ')
+          ..write('abschnittOhneErfassung: $abschnittOhneErfassung, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt')
@@ -4630,6 +4673,7 @@ class ProductStep extends DataClass implements Insertable<ProductStep> {
         bratparameter,
         notizen,
         zwischenabschlussDanach,
+        abschnittOhneErfassung,
         createdAt,
         updatedAt,
         deletedAt
@@ -4664,6 +4708,7 @@ class ProductStep extends DataClass implements Insertable<ProductStep> {
           other.bratparameter == this.bratparameter &&
           other.notizen == this.notizen &&
           other.zwischenabschlussDanach == this.zwischenabschlussDanach &&
+          other.abschnittOhneErfassung == this.abschnittOhneErfassung &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.deletedAt == this.deletedAt);
@@ -4696,6 +4741,7 @@ class ProductStepsCompanion extends UpdateCompanion<ProductStep> {
   final Value<String?> bratparameter;
   final Value<String?> notizen;
   final Value<bool?> zwischenabschlussDanach;
+  final Value<bool?> abschnittOhneErfassung;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<DateTime?> deletedAt;
@@ -4727,6 +4773,7 @@ class ProductStepsCompanion extends UpdateCompanion<ProductStep> {
     this.bratparameter = const Value.absent(),
     this.notizen = const Value.absent(),
     this.zwischenabschlussDanach = const Value.absent(),
+    this.abschnittOhneErfassung = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
@@ -4759,6 +4806,7 @@ class ProductStepsCompanion extends UpdateCompanion<ProductStep> {
     this.bratparameter = const Value.absent(),
     this.notizen = const Value.absent(),
     this.zwischenabschlussDanach = const Value.absent(),
+    this.abschnittOhneErfassung = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
@@ -4797,6 +4845,7 @@ class ProductStepsCompanion extends UpdateCompanion<ProductStep> {
     Expression<String>? bratparameter,
     Expression<String>? notizen,
     Expression<bool>? zwischenabschlussDanach,
+    Expression<bool>? abschnittOhneErfassung,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<DateTime>? deletedAt,
@@ -4833,6 +4882,8 @@ class ProductStepsCompanion extends UpdateCompanion<ProductStep> {
       if (notizen != null) 'notizen': notizen,
       if (zwischenabschlussDanach != null)
         'zwischenabschluss_danach': zwischenabschlussDanach,
+      if (abschnittOhneErfassung != null)
+        'abschnitt_ohne_erfassung': abschnittOhneErfassung,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deletedAt != null) 'deleted_at': deletedAt,
@@ -4867,6 +4918,7 @@ class ProductStepsCompanion extends UpdateCompanion<ProductStep> {
       Value<String?>? bratparameter,
       Value<String?>? notizen,
       Value<bool?>? zwischenabschlussDanach,
+      Value<bool?>? abschnittOhneErfassung,
       Value<DateTime>? createdAt,
       Value<DateTime>? updatedAt,
       Value<DateTime?>? deletedAt,
@@ -4900,6 +4952,8 @@ class ProductStepsCompanion extends UpdateCompanion<ProductStep> {
       notizen: notizen ?? this.notizen,
       zwischenabschlussDanach:
           zwischenabschlussDanach ?? this.zwischenabschlussDanach,
+      abschnittOhneErfassung:
+          abschnittOhneErfassung ?? this.abschnittOhneErfassung,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,
@@ -4990,6 +5044,10 @@ class ProductStepsCompanion extends UpdateCompanion<ProductStep> {
       map['zwischenabschluss_danach'] =
           Variable<bool>(zwischenabschlussDanach.value);
     }
+    if (abschnittOhneErfassung.present) {
+      map['abschnitt_ohne_erfassung'] =
+          Variable<bool>(abschnittOhneErfassung.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -5034,6 +5092,7 @@ class ProductStepsCompanion extends UpdateCompanion<ProductStep> {
           ..write('bratparameter: $bratparameter, ')
           ..write('notizen: $notizen, ')
           ..write('zwischenabschlussDanach: $zwischenabschlussDanach, ')
+          ..write('abschnittOhneErfassung: $abschnittOhneErfassung, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
@@ -5700,6 +5759,12 @@ class $ProductionTasksTable extends ProductionTasks
       requiredDuringInsert: false,
       defaultConstraints: GeneratedColumn.constraintIsAlways(
           'CHECK ("folgeschritt" IN (0, 1))'));
+  static const VerificationMeta _abschnittMeta =
+      const VerificationMeta('abschnitt');
+  @override
+  late final GeneratedColumn<int> abschnitt = GeneratedColumn<int>(
+      'abschnitt', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
   static const VerificationMeta _createdAtMeta =
       const VerificationMeta('createdAt');
   @override
@@ -5742,6 +5807,7 @@ class $ProductionTasksTable extends ProductionTasks
         parentTaskId,
         notizen,
         folgeschritt,
+        abschnitt,
         createdAt,
         updatedAt,
         deletedAt
@@ -5859,6 +5925,10 @@ class $ProductionTasksTable extends ProductionTasks
           folgeschritt.isAcceptableOrUnknown(
               data['folgeschritt']!, _folgeschrittMeta));
     }
+    if (data.containsKey('abschnitt')) {
+      context.handle(_abschnittMeta,
+          abschnitt.isAcceptableOrUnknown(data['abschnitt']!, _abschnittMeta));
+    }
     if (data.containsKey('created_at')) {
       context.handle(_createdAtMeta,
           createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
@@ -5917,6 +5987,8 @@ class $ProductionTasksTable extends ProductionTasks
           .read(DriftSqlType.string, data['${effectivePrefix}notizen']),
       folgeschritt: attachedDatabase.typeMapping
           .read(DriftSqlType.bool, data['${effectivePrefix}folgeschritt']),
+      abschnitt: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}abschnitt']),
       createdAt: attachedDatabase.typeMapping
           .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
       updatedAt: attachedDatabase.typeMapping
@@ -6014,6 +6086,11 @@ class ProductionTask extends DataClass implements Insertable<ProductionTask> {
   /// hinter dem Zwischenabschluss. Erledigt ist er erst, wenn der
   /// Folgeschritt erfasst ist. null: nein.
   final bool? folgeschritt;
+
+  /// Der Abschnitt der Produktion, zu dem der Auftrag gehört (1, 2, …) —
+  /// bei Artikeln mit Zwischenabschluss. null: ohne Abschnitte (oder aus
+  /// der Zeit vor ihnen; dann zählt [folgeschritt]).
+  final int? abschnitt;
   final DateTime createdAt;
   final DateTime updatedAt;
   final DateTime? deletedAt;
@@ -6036,6 +6113,7 @@ class ProductionTask extends DataClass implements Insertable<ProductionTask> {
       this.parentTaskId,
       this.notizen,
       this.folgeschritt,
+      this.abschnitt,
       required this.createdAt,
       required this.updatedAt,
       this.deletedAt});
@@ -6077,6 +6155,9 @@ class ProductionTask extends DataClass implements Insertable<ProductionTask> {
     }
     if (!nullToAbsent || folgeschritt != null) {
       map['folgeschritt'] = Variable<bool>(folgeschritt);
+    }
+    if (!nullToAbsent || abschnitt != null) {
+      map['abschnitt'] = Variable<int>(abschnitt);
     }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
@@ -6124,6 +6205,9 @@ class ProductionTask extends DataClass implements Insertable<ProductionTask> {
       folgeschritt: folgeschritt == null && nullToAbsent
           ? const Value.absent()
           : Value(folgeschritt),
+      abschnitt: abschnitt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(abschnitt),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       deletedAt: deletedAt == null && nullToAbsent
@@ -6156,6 +6240,7 @@ class ProductionTask extends DataClass implements Insertable<ProductionTask> {
       parentTaskId: serializer.fromJson<String?>(json['parentTaskId']),
       notizen: serializer.fromJson<String?>(json['notizen']),
       folgeschritt: serializer.fromJson<bool?>(json['folgeschritt']),
+      abschnitt: serializer.fromJson<int?>(json['abschnitt']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
@@ -6183,6 +6268,7 @@ class ProductionTask extends DataClass implements Insertable<ProductionTask> {
       'parentTaskId': serializer.toJson<String?>(parentTaskId),
       'notizen': serializer.toJson<String?>(notizen),
       'folgeschritt': serializer.toJson<bool?>(folgeschritt),
+      'abschnitt': serializer.toJson<int?>(abschnitt),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'deletedAt': serializer.toJson<DateTime?>(deletedAt),
@@ -6208,6 +6294,7 @@ class ProductionTask extends DataClass implements Insertable<ProductionTask> {
           Value<String?> parentTaskId = const Value.absent(),
           Value<String?> notizen = const Value.absent(),
           Value<bool?> folgeschritt = const Value.absent(),
+          Value<int?> abschnitt = const Value.absent(),
           DateTime? createdAt,
           DateTime? updatedAt,
           Value<DateTime?> deletedAt = const Value.absent()}) =>
@@ -6235,6 +6322,7 @@ class ProductionTask extends DataClass implements Insertable<ProductionTask> {
         notizen: notizen.present ? notizen.value : this.notizen,
         folgeschritt:
             folgeschritt.present ? folgeschritt.value : this.folgeschritt,
+        abschnitt: abschnitt.present ? abschnitt.value : this.abschnitt,
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
         deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
@@ -6275,6 +6363,7 @@ class ProductionTask extends DataClass implements Insertable<ProductionTask> {
       folgeschritt: data.folgeschritt.present
           ? data.folgeschritt.value
           : this.folgeschritt,
+      abschnitt: data.abschnitt.present ? data.abschnitt.value : this.abschnitt,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
@@ -6302,6 +6391,7 @@ class ProductionTask extends DataClass implements Insertable<ProductionTask> {
           ..write('parentTaskId: $parentTaskId, ')
           ..write('notizen: $notizen, ')
           ..write('folgeschritt: $folgeschritt, ')
+          ..write('abschnitt: $abschnitt, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt')
@@ -6329,6 +6419,7 @@ class ProductionTask extends DataClass implements Insertable<ProductionTask> {
         parentTaskId,
         notizen,
         folgeschritt,
+        abschnitt,
         createdAt,
         updatedAt,
         deletedAt
@@ -6355,6 +6446,7 @@ class ProductionTask extends DataClass implements Insertable<ProductionTask> {
           other.parentTaskId == this.parentTaskId &&
           other.notizen == this.notizen &&
           other.folgeschritt == this.folgeschritt &&
+          other.abschnitt == this.abschnitt &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.deletedAt == this.deletedAt);
@@ -6379,6 +6471,7 @@ class ProductionTasksCompanion extends UpdateCompanion<ProductionTask> {
   final Value<String?> parentTaskId;
   final Value<String?> notizen;
   final Value<bool?> folgeschritt;
+  final Value<int?> abschnitt;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<DateTime?> deletedAt;
@@ -6402,6 +6495,7 @@ class ProductionTasksCompanion extends UpdateCompanion<ProductionTask> {
     this.parentTaskId = const Value.absent(),
     this.notizen = const Value.absent(),
     this.folgeschritt = const Value.absent(),
+    this.abschnitt = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
@@ -6426,6 +6520,7 @@ class ProductionTasksCompanion extends UpdateCompanion<ProductionTask> {
     this.parentTaskId = const Value.absent(),
     this.notizen = const Value.absent(),
     this.folgeschritt = const Value.absent(),
+    this.abschnitt = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
@@ -6456,6 +6551,7 @@ class ProductionTasksCompanion extends UpdateCompanion<ProductionTask> {
     Expression<String>? parentTaskId,
     Expression<String>? notizen,
     Expression<bool>? folgeschritt,
+    Expression<int>? abschnitt,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<DateTime>? deletedAt,
@@ -6482,6 +6578,7 @@ class ProductionTasksCompanion extends UpdateCompanion<ProductionTask> {
       if (parentTaskId != null) 'parent_task_id': parentTaskId,
       if (notizen != null) 'notizen': notizen,
       if (folgeschritt != null) 'folgeschritt': folgeschritt,
+      if (abschnitt != null) 'abschnitt': abschnitt,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deletedAt != null) 'deleted_at': deletedAt,
@@ -6508,6 +6605,7 @@ class ProductionTasksCompanion extends UpdateCompanion<ProductionTask> {
       Value<String?>? parentTaskId,
       Value<String?>? notizen,
       Value<bool?>? folgeschritt,
+      Value<int?>? abschnitt,
       Value<DateTime>? createdAt,
       Value<DateTime>? updatedAt,
       Value<DateTime?>? deletedAt,
@@ -6531,6 +6629,7 @@ class ProductionTasksCompanion extends UpdateCompanion<ProductionTask> {
       parentTaskId: parentTaskId ?? this.parentTaskId,
       notizen: notizen ?? this.notizen,
       folgeschritt: folgeschritt ?? this.folgeschritt,
+      abschnitt: abschnitt ?? this.abschnitt,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,
@@ -6596,6 +6695,9 @@ class ProductionTasksCompanion extends UpdateCompanion<ProductionTask> {
     if (folgeschritt.present) {
       map['folgeschritt'] = Variable<bool>(folgeschritt.value);
     }
+    if (abschnitt.present) {
+      map['abschnitt'] = Variable<int>(abschnitt.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -6632,6 +6734,7 @@ class ProductionTasksCompanion extends UpdateCompanion<ProductionTask> {
           ..write('parentTaskId: $parentTaskId, ')
           ..write('notizen: $notizen, ')
           ..write('folgeschritt: $folgeschritt, ')
+          ..write('abschnitt: $abschnitt, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
@@ -6756,6 +6859,12 @@ class $ProductionHistoryTable extends ProductionHistory
   late final GeneratedColumn<String> folgeEndeVpk = GeneratedColumn<String>(
       'folge_ende_vpk', aliasedName, true,
       type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _abschnitteMeta =
+      const VerificationMeta('abschnitte');
+  @override
+  late final GeneratedColumn<String> abschnitte = GeneratedColumn<String>(
+      'abschnitte', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
   static const VerificationMeta _quelleMeta = const VerificationMeta('quelle');
   @override
   late final GeneratedColumn<String> quelle = GeneratedColumn<String>(
@@ -6805,6 +6914,7 @@ class $ProductionHistoryTable extends ProductionHistory
         folgeStartzeit,
         folgeEndzeit,
         folgeEndeVpk,
+        abschnitte,
         quelle,
         createdAt,
         updatedAt,
@@ -6918,6 +7028,12 @@ class $ProductionHistoryTable extends ProductionHistory
           folgeEndeVpk.isAcceptableOrUnknown(
               data['folge_ende_vpk']!, _folgeEndeVpkMeta));
     }
+    if (data.containsKey('abschnitte')) {
+      context.handle(
+          _abschnitteMeta,
+          abschnitte.isAcceptableOrUnknown(
+              data['abschnitte']!, _abschnitteMeta));
+    }
     if (data.containsKey('quelle')) {
       context.handle(_quelleMeta,
           quelle.isAcceptableOrUnknown(data['quelle']!, _quelleMeta));
@@ -6980,6 +7096,8 @@ class $ProductionHistoryTable extends ProductionHistory
           .read(DriftSqlType.string, data['${effectivePrefix}folge_endzeit']),
       folgeEndeVpk: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}folge_ende_vpk']),
+      abschnitte: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}abschnitte']),
       quelle: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}quelle'])!,
       createdAt: attachedDatabase.typeMapping
@@ -7057,6 +7175,13 @@ class ProductionHistoryData extends DataClass
   /// fertig.
   final String? folgeEndeVpk;
 
+  /// Seit Schema 46: die Zeiten aller weiteren Abschnitte als JSON-Liste
+  /// (`[{"nr":2,"tag":"2026-12-12","start":"07:00","ende":"08:30",
+  /// "bis":"09:10"}, …]`, siehe `AbschnittZeiten`). Die Zeilen ab
+  /// [startzeit] gehören zum ersten erfassten Abschnitt. Die `folge*`-
+  /// Spalten davor sind beim Update hierher übernommen.
+  final String? abschnitte;
+
   /// Herkunft der Zeile: 'import' (aus Excel geladen) oder 'app' (in der
   /// App erfasst). Steuert später, wie beim Export zurückgeschrieben wird.
   final String quelle;
@@ -7082,6 +7207,7 @@ class ProductionHistoryData extends DataClass
       this.folgeStartzeit,
       this.folgeEndzeit,
       this.folgeEndeVpk,
+      this.abschnitte,
       required this.quelle,
       required this.createdAt,
       required this.updatedAt,
@@ -7136,6 +7262,9 @@ class ProductionHistoryData extends DataClass
     }
     if (!nullToAbsent || folgeEndeVpk != null) {
       map['folge_ende_vpk'] = Variable<String>(folgeEndeVpk);
+    }
+    if (!nullToAbsent || abschnitte != null) {
+      map['abschnitte'] = Variable<String>(abschnitte);
     }
     map['quelle'] = Variable<String>(quelle);
     map['created_at'] = Variable<DateTime>(createdAt);
@@ -7196,6 +7325,9 @@ class ProductionHistoryData extends DataClass
       folgeEndeVpk: folgeEndeVpk == null && nullToAbsent
           ? const Value.absent()
           : Value(folgeEndeVpk),
+      abschnitte: abschnitte == null && nullToAbsent
+          ? const Value.absent()
+          : Value(abschnitte),
       quelle: Value(quelle),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
@@ -7230,6 +7362,7 @@ class ProductionHistoryData extends DataClass
       folgeStartzeit: serializer.fromJson<String?>(json['folgeStartzeit']),
       folgeEndzeit: serializer.fromJson<String?>(json['folgeEndzeit']),
       folgeEndeVpk: serializer.fromJson<String?>(json['folgeEndeVpk']),
+      abschnitte: serializer.fromJson<String?>(json['abschnitte']),
       quelle: serializer.fromJson<String>(json['quelle']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
@@ -7259,6 +7392,7 @@ class ProductionHistoryData extends DataClass
       'folgeStartzeit': serializer.toJson<String?>(folgeStartzeit),
       'folgeEndzeit': serializer.toJson<String?>(folgeEndzeit),
       'folgeEndeVpk': serializer.toJson<String?>(folgeEndeVpk),
+      'abschnitte': serializer.toJson<String?>(abschnitte),
       'quelle': serializer.toJson<String>(quelle),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
@@ -7285,6 +7419,7 @@ class ProductionHistoryData extends DataClass
           Value<String?> folgeStartzeit = const Value.absent(),
           Value<String?> folgeEndzeit = const Value.absent(),
           Value<String?> folgeEndeVpk = const Value.absent(),
+          Value<String?> abschnitte = const Value.absent(),
           String? quelle,
           DateTime? createdAt,
           DateTime? updatedAt,
@@ -7320,6 +7455,7 @@ class ProductionHistoryData extends DataClass
             folgeEndzeit.present ? folgeEndzeit.value : this.folgeEndzeit,
         folgeEndeVpk:
             folgeEndeVpk.present ? folgeEndeVpk.value : this.folgeEndeVpk,
+        abschnitte: abschnitte.present ? abschnitte.value : this.abschnitte,
         quelle: quelle ?? this.quelle,
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
@@ -7364,6 +7500,8 @@ class ProductionHistoryData extends DataClass
       folgeEndeVpk: data.folgeEndeVpk.present
           ? data.folgeEndeVpk.value
           : this.folgeEndeVpk,
+      abschnitte:
+          data.abschnitte.present ? data.abschnitte.value : this.abschnitte,
       quelle: data.quelle.present ? data.quelle.value : this.quelle,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
@@ -7392,6 +7530,7 @@ class ProductionHistoryData extends DataClass
           ..write('folgeStartzeit: $folgeStartzeit, ')
           ..write('folgeEndzeit: $folgeEndzeit, ')
           ..write('folgeEndeVpk: $folgeEndeVpk, ')
+          ..write('abschnitte: $abschnitte, ')
           ..write('quelle: $quelle, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
@@ -7420,6 +7559,7 @@ class ProductionHistoryData extends DataClass
         folgeStartzeit,
         folgeEndzeit,
         folgeEndeVpk,
+        abschnitte,
         quelle,
         createdAt,
         updatedAt,
@@ -7447,6 +7587,7 @@ class ProductionHistoryData extends DataClass
           other.folgeStartzeit == this.folgeStartzeit &&
           other.folgeEndzeit == this.folgeEndzeit &&
           other.folgeEndeVpk == this.folgeEndeVpk &&
+          other.abschnitte == this.abschnitte &&
           other.quelle == this.quelle &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
@@ -7473,6 +7614,7 @@ class ProductionHistoryCompanion
   final Value<String?> folgeStartzeit;
   final Value<String?> folgeEndzeit;
   final Value<String?> folgeEndeVpk;
+  final Value<String?> abschnitte;
   final Value<String> quelle;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
@@ -7497,6 +7639,7 @@ class ProductionHistoryCompanion
     this.folgeStartzeit = const Value.absent(),
     this.folgeEndzeit = const Value.absent(),
     this.folgeEndeVpk = const Value.absent(),
+    this.abschnitte = const Value.absent(),
     this.quelle = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -7522,6 +7665,7 @@ class ProductionHistoryCompanion
     this.folgeStartzeit = const Value.absent(),
     this.folgeEndzeit = const Value.absent(),
     this.folgeEndeVpk = const Value.absent(),
+    this.abschnitte = const Value.absent(),
     this.quelle = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -7549,6 +7693,7 @@ class ProductionHistoryCompanion
     Expression<String>? folgeStartzeit,
     Expression<String>? folgeEndzeit,
     Expression<String>? folgeEndeVpk,
+    Expression<String>? abschnitte,
     Expression<String>? quelle,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
@@ -7575,6 +7720,7 @@ class ProductionHistoryCompanion
       if (folgeStartzeit != null) 'folge_startzeit': folgeStartzeit,
       if (folgeEndzeit != null) 'folge_endzeit': folgeEndzeit,
       if (folgeEndeVpk != null) 'folge_ende_vpk': folgeEndeVpk,
+      if (abschnitte != null) 'abschnitte': abschnitte,
       if (quelle != null) 'quelle': quelle,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -7602,6 +7748,7 @@ class ProductionHistoryCompanion
       Value<String?>? folgeStartzeit,
       Value<String?>? folgeEndzeit,
       Value<String?>? folgeEndeVpk,
+      Value<String?>? abschnitte,
       Value<String>? quelle,
       Value<DateTime>? createdAt,
       Value<DateTime>? updatedAt,
@@ -7627,6 +7774,7 @@ class ProductionHistoryCompanion
       folgeStartzeit: folgeStartzeit ?? this.folgeStartzeit,
       folgeEndzeit: folgeEndzeit ?? this.folgeEndzeit,
       folgeEndeVpk: folgeEndeVpk ?? this.folgeEndeVpk,
+      abschnitte: abschnitte ?? this.abschnitte,
       quelle: quelle ?? this.quelle,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -7693,6 +7841,9 @@ class ProductionHistoryCompanion
     if (folgeEndeVpk.present) {
       map['folge_ende_vpk'] = Variable<String>(folgeEndeVpk.value);
     }
+    if (abschnitte.present) {
+      map['abschnitte'] = Variable<String>(abschnitte.value);
+    }
     if (quelle.present) {
       map['quelle'] = Variable<String>(quelle.value);
     }
@@ -7732,6 +7883,7 @@ class ProductionHistoryCompanion
           ..write('folgeStartzeit: $folgeStartzeit, ')
           ..write('folgeEndzeit: $folgeEndzeit, ')
           ..write('folgeEndeVpk: $folgeEndeVpk, ')
+          ..write('abschnitte: $abschnitte, ')
           ..write('quelle: $quelle, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
@@ -22978,6 +23130,7 @@ typedef $$ProductStepsTableCreateCompanionBuilder = ProductStepsCompanion
   Value<String?> bratparameter,
   Value<String?> notizen,
   Value<bool?> zwischenabschlussDanach,
+  Value<bool?> abschnittOhneErfassung,
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
   Value<DateTime?> deletedAt,
@@ -23011,6 +23164,7 @@ typedef $$ProductStepsTableUpdateCompanionBuilder = ProductStepsCompanion
   Value<String?> bratparameter,
   Value<String?> notizen,
   Value<bool?> zwischenabschlussDanach,
+  Value<bool?> abschnittOhneErfassung,
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
   Value<DateTime?> deletedAt,
@@ -23163,6 +23317,10 @@ class $$ProductStepsTableFilterComposer
 
   ColumnFilters<bool> get zwischenabschlussDanach => $composableBuilder(
       column: $table.zwischenabschlussDanach,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get abschnittOhneErfassung => $composableBuilder(
+      column: $table.abschnittOhneErfassung,
       builder: (column) => ColumnFilters(column));
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
@@ -23337,6 +23495,10 @@ class $$ProductStepsTableOrderingComposer
       column: $table.zwischenabschlussDanach,
       builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<bool> get abschnittOhneErfassung => $composableBuilder(
+      column: $table.abschnittOhneErfassung,
+      builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
       column: $table.createdAt, builder: (column) => ColumnOrderings(column));
 
@@ -23468,6 +23630,9 @@ class $$ProductStepsTableAnnotationComposer
   GeneratedColumn<bool> get zwischenabschlussDanach => $composableBuilder(
       column: $table.zwischenabschlussDanach, builder: (column) => column);
 
+  GeneratedColumn<bool> get abschnittOhneErfassung => $composableBuilder(
+      column: $table.abschnittOhneErfassung, builder: (column) => column);
+
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 
@@ -23591,6 +23756,7 @@ class $$ProductStepsTableTableManager extends RootTableManager<
             Value<String?> bratparameter = const Value.absent(),
             Value<String?> notizen = const Value.absent(),
             Value<bool?> zwischenabschlussDanach = const Value.absent(),
+            Value<bool?> abschnittOhneErfassung = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
             Value<DateTime> updatedAt = const Value.absent(),
             Value<DateTime?> deletedAt = const Value.absent(),
@@ -23623,6 +23789,7 @@ class $$ProductStepsTableTableManager extends RootTableManager<
             bratparameter: bratparameter,
             notizen: notizen,
             zwischenabschlussDanach: zwischenabschlussDanach,
+            abschnittOhneErfassung: abschnittOhneErfassung,
             createdAt: createdAt,
             updatedAt: updatedAt,
             deletedAt: deletedAt,
@@ -23655,6 +23822,7 @@ class $$ProductStepsTableTableManager extends RootTableManager<
             Value<String?> bratparameter = const Value.absent(),
             Value<String?> notizen = const Value.absent(),
             Value<bool?> zwischenabschlussDanach = const Value.absent(),
+            Value<bool?> abschnittOhneErfassung = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
             Value<DateTime> updatedAt = const Value.absent(),
             Value<DateTime?> deletedAt = const Value.absent(),
@@ -23687,6 +23855,7 @@ class $$ProductStepsTableTableManager extends RootTableManager<
             bratparameter: bratparameter,
             notizen: notizen,
             zwischenabschlussDanach: zwischenabschlussDanach,
+            abschnittOhneErfassung: abschnittOhneErfassung,
             createdAt: createdAt,
             updatedAt: updatedAt,
             deletedAt: deletedAt,
@@ -24158,6 +24327,7 @@ typedef $$ProductionTasksTableCreateCompanionBuilder = ProductionTasksCompanion
   Value<String?> parentTaskId,
   Value<String?> notizen,
   Value<bool?> folgeschritt,
+  Value<int?> abschnitt,
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
   Value<DateTime?> deletedAt,
@@ -24183,6 +24353,7 @@ typedef $$ProductionTasksTableUpdateCompanionBuilder = ProductionTasksCompanion
   Value<String?> parentTaskId,
   Value<String?> notizen,
   Value<bool?> folgeschritt,
+  Value<int?> abschnitt,
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
   Value<DateTime?> deletedAt,
@@ -24273,6 +24444,9 @@ class $$ProductionTasksTableFilterComposer
 
   ColumnFilters<bool> get folgeschritt => $composableBuilder(
       column: $table.folgeschritt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get abschnitt => $composableBuilder(
+      column: $table.abschnitt, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
       column: $table.createdAt, builder: (column) => ColumnFilters(column));
@@ -24371,6 +24545,9 @@ class $$ProductionTasksTableOrderingComposer
       column: $table.folgeschritt,
       builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<int> get abschnitt => $composableBuilder(
+      column: $table.abschnitt, builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
       column: $table.createdAt, builder: (column) => ColumnOrderings(column));
 
@@ -24461,6 +24638,9 @@ class $$ProductionTasksTableAnnotationComposer
   GeneratedColumn<bool> get folgeschritt => $composableBuilder(
       column: $table.folgeschritt, builder: (column) => column);
 
+  GeneratedColumn<int> get abschnitt =>
+      $composableBuilder(column: $table.abschnitt, builder: (column) => column);
+
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 
@@ -24533,6 +24713,7 @@ class $$ProductionTasksTableTableManager extends RootTableManager<
             Value<String?> parentTaskId = const Value.absent(),
             Value<String?> notizen = const Value.absent(),
             Value<bool?> folgeschritt = const Value.absent(),
+            Value<int?> abschnitt = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
             Value<DateTime> updatedAt = const Value.absent(),
             Value<DateTime?> deletedAt = const Value.absent(),
@@ -24557,6 +24738,7 @@ class $$ProductionTasksTableTableManager extends RootTableManager<
             parentTaskId: parentTaskId,
             notizen: notizen,
             folgeschritt: folgeschritt,
+            abschnitt: abschnitt,
             createdAt: createdAt,
             updatedAt: updatedAt,
             deletedAt: deletedAt,
@@ -24581,6 +24763,7 @@ class $$ProductionTasksTableTableManager extends RootTableManager<
             Value<String?> parentTaskId = const Value.absent(),
             Value<String?> notizen = const Value.absent(),
             Value<bool?> folgeschritt = const Value.absent(),
+            Value<int?> abschnitt = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
             Value<DateTime> updatedAt = const Value.absent(),
             Value<DateTime?> deletedAt = const Value.absent(),
@@ -24605,6 +24788,7 @@ class $$ProductionTasksTableTableManager extends RootTableManager<
             parentTaskId: parentTaskId,
             notizen: notizen,
             folgeschritt: folgeschritt,
+            abschnitt: abschnitt,
             createdAt: createdAt,
             updatedAt: updatedAt,
             deletedAt: deletedAt,
@@ -24686,6 +24870,7 @@ typedef $$ProductionHistoryTableCreateCompanionBuilder
   Value<String?> folgeStartzeit,
   Value<String?> folgeEndzeit,
   Value<String?> folgeEndeVpk,
+  Value<String?> abschnitte,
   Value<String> quelle,
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
@@ -24712,6 +24897,7 @@ typedef $$ProductionHistoryTableUpdateCompanionBuilder
   Value<String?> folgeStartzeit,
   Value<String?> folgeEndzeit,
   Value<String?> folgeEndeVpk,
+  Value<String?> abschnitte,
   Value<String> quelle,
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
@@ -24804,6 +24990,9 @@ class $$ProductionHistoryTableFilterComposer
 
   ColumnFilters<String> get folgeEndeVpk => $composableBuilder(
       column: $table.folgeEndeVpk, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get abschnitte => $composableBuilder(
+      column: $table.abschnitte, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<String> get quelle => $composableBuilder(
       column: $table.quelle, builder: (column) => ColumnFilters(column));
@@ -24907,6 +25096,9 @@ class $$ProductionHistoryTableOrderingComposer
       column: $table.folgeEndeVpk,
       builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<String> get abschnitte => $composableBuilder(
+      column: $table.abschnitte, builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<String> get quelle => $composableBuilder(
       column: $table.quelle, builder: (column) => ColumnOrderings(column));
 
@@ -25000,6 +25192,9 @@ class $$ProductionHistoryTableAnnotationComposer
   GeneratedColumn<String> get folgeEndeVpk => $composableBuilder(
       column: $table.folgeEndeVpk, builder: (column) => column);
 
+  GeneratedColumn<String> get abschnitte => $composableBuilder(
+      column: $table.abschnitte, builder: (column) => column);
+
   GeneratedColumn<String> get quelle =>
       $composableBuilder(column: $table.quelle, builder: (column) => column);
 
@@ -25076,6 +25271,7 @@ class $$ProductionHistoryTableTableManager extends RootTableManager<
             Value<String?> folgeStartzeit = const Value.absent(),
             Value<String?> folgeEndzeit = const Value.absent(),
             Value<String?> folgeEndeVpk = const Value.absent(),
+            Value<String?> abschnitte = const Value.absent(),
             Value<String> quelle = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
             Value<DateTime> updatedAt = const Value.absent(),
@@ -25101,6 +25297,7 @@ class $$ProductionHistoryTableTableManager extends RootTableManager<
             folgeStartzeit: folgeStartzeit,
             folgeEndzeit: folgeEndzeit,
             folgeEndeVpk: folgeEndeVpk,
+            abschnitte: abschnitte,
             quelle: quelle,
             createdAt: createdAt,
             updatedAt: updatedAt,
@@ -25126,6 +25323,7 @@ class $$ProductionHistoryTableTableManager extends RootTableManager<
             Value<String?> folgeStartzeit = const Value.absent(),
             Value<String?> folgeEndzeit = const Value.absent(),
             Value<String?> folgeEndeVpk = const Value.absent(),
+            Value<String?> abschnitte = const Value.absent(),
             Value<String> quelle = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
             Value<DateTime> updatedAt = const Value.absent(),
@@ -25151,6 +25349,7 @@ class $$ProductionHistoryTableTableManager extends RootTableManager<
             folgeStartzeit: folgeStartzeit,
             folgeEndzeit: folgeEndzeit,
             folgeEndeVpk: folgeEndeVpk,
+            abschnitte: abschnitte,
             quelle: quelle,
             createdAt: createdAt,
             updatedAt: updatedAt,

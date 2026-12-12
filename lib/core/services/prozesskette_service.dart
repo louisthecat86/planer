@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import '../constants/linien_ende.dart';
 import '../database/database.dart';
 
 /// Ein Schritt, wie die Kette eines Artikels werden soll — mit [id] ein
@@ -61,15 +62,47 @@ class ProzesskettenService {
     final i = schritte.indexWhere((s) => s.id == stepId);
     if (i < 0) return const [];
     final abteilung = schritte[i].abteilung;
+    // Ein neuer Teil trennt — auch mitten in einer Abteilung: Jeder Teil
+    // hat seine eigenen Leistungsdaten (wie in der Planung).
+    final teil = abschnittJeSchritt(schritte);
+    bool grenzeNach(int k) =>
+        k < schritte.length - 1 &&
+        teil[schritte[k].id] != teil[schritte[k + 1].id];
     var von = i;
-    while (von > 0 && schritte[von - 1].abteilung == abteilung) {
+    while (von > 0 &&
+        schritte[von - 1].abteilung == abteilung &&
+        !grenzeNach(von - 1)) {
       von--;
     }
     var bis = i + 1;
-    while (bis < schritte.length && schritte[bis].abteilung == abteilung) {
+    while (bis < schritte.length &&
+        schritte[bis].abteilung == abteilung &&
+        !grenzeNach(bis - 1)) {
       bis++;
     }
     return schritte.sublist(von, bis);
+  }
+
+  /// Wie [bloecke], aber an jeder Grenze zwischen zwei Teilen getrennt —
+  /// auch mitten in einer Abteilung. So steht jeder Teil in eigenen
+  /// Stationen, wie im Board und bei den Leistungsdaten.
+  static List<List<ProductStep>> bloeckeMitAbschnitten(
+    List<ProductStep> schritte,
+  ) {
+    final teil = abschnittJeSchritt(schritte);
+    final ergebnis = <List<ProductStep>>[];
+    for (var i = 0; i < schritte.length; i++) {
+      final s = schritte[i];
+      final neu = ergebnis.isEmpty ||
+          ergebnis.last.last.abteilung != s.abteilung ||
+          (i > 0 && teil[schritte[i - 1].id] != teil[s.id]);
+      if (neu) {
+        ergebnis.add([s]);
+      } else {
+        ergebnis.last.add(s);
+      }
+    }
+    return ergebnis;
   }
 
   /// Zerlegt die Kette in zusammenhängende Blöcke derselben Abteilung —
@@ -262,36 +295,24 @@ class ProzesskettenService {
     return letzter < 0 ? kette.length : letzter + 1;
   }
 
-  /// Setzt den Zwischenabschluss hinter den Schritt [nachStepId] — oder
-  /// nimmt ihn mit null ganz heraus. Je Artikel gibt es höchstens einen:
-  /// Ein anderer Schritt verliert ihn dabei.
-  static Future<void> setzeZwischenabschluss(
+  /// Ob die Anlage [stepId] in der App erfasst ([app]) oder nach
+  /// Leistungsdaten geplant wird. Wo das in der Kette wechselt, beginnt
+  /// ein neuer Teil (siehe `abschnitteVon`).
+  static Future<void> setzeAppErfassen(
     AppDatabase db,
-    String productId,
-    String? nachStepId,
-  ) async {
-    final jetzt = DateTime.now();
-    await db.transaction(() async {
-      await (db.update(db.productSteps)
-            ..where((s) => s.productId.equals(productId))
-            ..where((s) => s.zwischenabschlussDanach.equals(true)))
-          .write(
-        ProductStepsCompanion(
-          zwischenabschlussDanach: const Value(null),
-          updatedAt: Value(jetzt),
-        ),
-      );
-      if (nachStepId == null) return;
-      await (db.update(db.productSteps)
-            ..where((s) => s.id.equals(nachStepId))
-            ..where((s) => s.productId.equals(productId)))
-          .write(
-        ProductStepsCompanion(
-          zwischenabschlussDanach: const Value(true),
-          updatedAt: Value(jetzt),
-        ),
-      );
-    });
+    String stepId, {
+    required bool app,
+  }) async {
+    await _schreibe(
+      db,
+      stepId,
+      ProductStepsCompanion(
+        abschnittOhneErfassung: Value(app ? null : true),
+        // Die frühere Trennung von Hand zählt nicht mehr.
+        zwischenabschlussDanach: const Value(null),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
   }
 
   /// Nimmt [stepId] aus dem Prozess (Soft-Delete) und nummeriert die

@@ -970,9 +970,9 @@ void main() {
     test('Art, Ende der Linie und „folgt" gehen hin und zurück', () {
       final p = ErfassungsPaket.ausText(paket().alsText()).produktionen;
       expect(p.first.nachtragen, isTrue);
-      expect(p.first.linienEndeText, 'Ende Abschnitt 1');
+      expect(p.first.linienEndeText, 'Ende Teil 1');
       // Ältere Planer schickten „abkuehlen" — gilt genauso.
-      expect(p.last.linienEndeText, 'Ende Abschnitt 1');
+      expect(p.last.linienEndeText, 'Ende Teil 1');
       expect(p.last.art, ErfassungsArt.voll);
       expect(p.last.fertigwareFolgt, isTrue);
       expect(beispielPaket().produktionen.first.linienEndeText, 'Ende VPK');
@@ -1046,7 +1046,10 @@ void main() {
     test('Karte am Tag des Folgeschritts — hin und zurück als Fassung 7',
         () {
       final gelesen = ErfassungsPaket.ausText(paket().alsText());
-      expect((jsonDecode(paket().alsText()) as Map)['version'], kFormatVersion);
+      expect(
+        (jsonDecode(paket().alsText()) as Map)['version'],
+        kFormatVersionMitFolgeschritt,
+      );
       final folge = gelesen.produktionen.last;
       expect(folge.folgeschritt, isTrue);
       expect(folge.kettenId, 't1');
@@ -1076,7 +1079,7 @@ void main() {
         ),
       );
       final text = s.ergebnis(DateTime(2026, 12, 12, 10))!.alsText();
-      expect((jsonDecode(text) as Map)['version'], kFormatVersion);
+      expect((jsonDecode(text) as Map)['version'], kFormatVersionMitFolgeschritt);
       final e = ErfassungsErgebnis.ausText(text).produktionen.single;
       expect(e.folgeschritt, isTrue);
       expect(e.kettenId, 't1');

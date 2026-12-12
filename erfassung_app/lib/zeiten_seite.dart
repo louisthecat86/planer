@@ -266,7 +266,7 @@ class _ZeitenSeiteState extends State<ZeitenSeite> with WidgetsBindingObserver {
                 MaschinenKnopf(
                   modell: widget.modell,
                   artikel: artikel,
-                  teil: KettenTeil.abschnitt1,
+                  abschnitt: _plan.abschnitt,
                 ),
               ],
               const SizedBox(height: 12),

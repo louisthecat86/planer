@@ -70,11 +70,19 @@ class _ErfassenSeiteState extends State<ErfassenSeite>
 
   // Nach einer Kurz-Erfassung steht dort nur die geplante Rohware —
   // gewogen wurde nichts. Wer jetzt voll erfasst, trägt sie selbst ein.
+  //
+  // Erster Teil einer Produktion in Teilen: Rohware und Fleisch stehen
+  // aus der Planung schon drin — nur ändern, wenn es abweicht.
+  late final bool _ausPlanung = _alt == null && _plan?.abschnitt != null;
   late final _roh = TextEditingController(
-    text: _entwurf?.roh ?? _zahl(_alt?.nurZeiten ?? false ? null : _alt?.rohKg),
+    text: _entwurf?.roh ??
+        (_ausPlanung
+            ? _zahl(_plan?.rohKg)
+            : _zahl(_alt?.nurZeiten ?? false ? null : _alt?.rohKg)),
   );
   late final _fleisch = TextEditingController(
-    text: _entwurf?.fleisch ?? _zahl(_alt?.fleischKg),
+    text: _entwurf?.fleisch ??
+        (_ausPlanung ? _zahl(_plan?.fleischKg) : _zahl(_alt?.fleischKg)),
   );
   late final _fertig = TextEditingController(
     text: _entwurf?.fertig ?? _zahl(_alt?.fertigKg),
@@ -435,7 +443,7 @@ class _ErfassenSeiteState extends State<ErfassenSeite>
                 MaschinenKnopf(
                   modell: widget.modell,
                   artikel: artikel,
-                  teil: KettenTeil.abschnitt1,
+                  abschnitt: plan?.abschnitt,
                 ),
               ],
               if (_entwurf case final e?) ...[
@@ -514,6 +522,17 @@ class _ErfassenSeiteState extends State<ErfassenSeite>
                               ?.erfahrungFuer(_artikelId)
                               ?.kgProStunde,
                         ),
+                      if (_ausPlanung)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            'Aus der Planung — nur ändern, wenn es abweicht.',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: f.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
                       const SizedBox(height: 10),
                       _MengenFeld(
                         controller: _fleisch,
@@ -527,7 +546,7 @@ class _ErfassenSeiteState extends State<ErfassenSeite>
                       // Folgeschritt — hier nur Rohware und Fleisch.
                       if (plan?.fertigwareFolgt ?? false)
                         Text(
-                          'Die Fertigware kommt mit dem Folgeschritt.',
+                          'Die Fertigware kommt mit dem letzten Teil.',
                           key: const ValueKey('fertig-folgt'),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: f.onSurfaceVariant,
@@ -595,7 +614,7 @@ class _ErfassenSeiteState extends State<ErfassenSeite>
                             child: Padding(
                               padding: const EdgeInsets.only(top: 6),
                               child: Text(
-                                '${plan?.linienEnde != null ? 'Wann das Letzte den ersten Abschnitt verlassen hat.' : 'Wann das Letzte verpackt ist.'} '
+                                '${plan?.linienEnde != null ? 'Wann das Letzte diesen Teil verlassen hat.' : 'Wann das Letzte verpackt ist.'} '
                                 'Die Leistung zählt von Start bis Ende '
                                 'Auflegen.',
                                 style: theme.textTheme.bodySmall?.copyWith(

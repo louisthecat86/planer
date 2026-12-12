@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import '../constants/linien_ende.dart';
 import '../database/database.dart';
 
 /// `quelle` einer Kurz-Erfassung: nur Start und „Aufgelegt fertig" eines
@@ -46,45 +47,6 @@ class ProduktionsKennzahlen {
 ///   kg/h gegart  = Fertig / (Produktionszeit in Stunden)
 /// Die Fleischeinwaage — wie viel von der Rohware Fleisch war — wird nur
 /// festgehalten; in keine Kennzahl geht sie ein.
-/// Der Folgeschritt einer Produktion mit Zwischenabschluss: wann er lief
-/// und seine Zeiten. Leere Zeiten zählen als nicht erfasst.
-class FolgeErfassung {
-  const FolgeErfassung({
-    this.datum,
-    this.startzeit,
-    this.endzeit,
-    this.endeVpk,
-  });
-
-  /// Tag des Folgeschritts.
-  final DateTime? datum;
-
-  /// Start Auflegen als "HH:MM".
-  final String? startzeit;
-
-  /// Ende Auflegen als "HH:MM".
-  final String? endzeit;
-
-  /// Ende VPK als "HH:MM".
-  final String? endeVpk;
-
-  static String? _leer(String? s) {
-    final t = s?.trim();
-    return (t == null || t.isEmpty) ? null : t;
-  }
-
-  /// Die Felder für `production_history`.
-  ProductionHistoryCompanion get felder {
-    final d = datum;
-    return ProductionHistoryCompanion(
-      folgeDatum: Value(d == null ? null : DateTime(d.year, d.month, d.day)),
-      folgeStartzeit: Value(_leer(startzeit)),
-      folgeEndzeit: Value(_leer(endzeit)),
-      folgeEndeVpk: Value(_leer(endeVpk)),
-    );
-  }
-}
-
 class ProduktionErfassenService {
   const ProduktionErfassenService._();
 
@@ -164,11 +126,13 @@ class ProduktionErfassenService {
     String? endeVpk,
     String? notizen,
     String? vorhandeneId,
-    FolgeErfassung? folge,
+    List<AbschnittZeiten>? abschnitte,
   }) async {
-    // Ohne [folge] bleibt der Folgeschritt einer bestehenden Zeile, wie
-    // er ist.
-    final f = folge?.felder;
+    // Ohne [abschnitte] bleiben die weiteren Abschnitte einer bestehenden
+    // Zeile, wie sie sind.
+    final abschnitteWert = abschnitte == null
+        ? const Value<String?>.absent()
+        : Value(abschnittZeitenText(abschnitte));
     String? leerZuNull(String? s) {
       final t = s?.trim();
       return (t == null || t.isEmpty) ? null : t;
@@ -205,10 +169,20 @@ class ProduktionErfassenService {
           kgProStundeRoh: Value(k.kgProStundeRoh),
           kgProStundeGegart: Value(k.kgProStundeGegart),
           notizen: Value(leerZuNull(notizen)),
-          folgeDatum: f?.folgeDatum ?? const Value.absent(),
-          folgeStartzeit: f?.folgeStartzeit ?? const Value.absent(),
-          folgeEndzeit: f?.folgeEndzeit ?? const Value.absent(),
-          folgeEndeVpk: f?.folgeEndeVpk ?? const Value.absent(),
+          abschnitte: abschnitteWert,
+          // Seit Schema 46 stehen sie in [abschnitte].
+          folgeDatum: abschnitte == null
+              ? const Value.absent()
+              : const Value(null),
+          folgeStartzeit: abschnitte == null
+              ? const Value.absent()
+              : const Value(null),
+          folgeEndzeit: abschnitte == null
+              ? const Value.absent()
+              : const Value(null),
+          folgeEndeVpk: abschnitte == null
+              ? const Value.absent()
+              : const Value(null),
           updatedAt: Value(DateTime.now()),
         ),
       );
@@ -232,10 +206,7 @@ class ProduktionErfassenService {
             kgProStundeGegart: Value(k.kgProStundeGegart),
             notizen: Value(leerZuNull(notizen)),
             quelle: const Value('app'),
-            folgeDatum: f?.folgeDatum ?? const Value.absent(),
-            folgeStartzeit: f?.folgeStartzeit ?? const Value.absent(),
-            folgeEndzeit: f?.folgeEndzeit ?? const Value.absent(),
-            folgeEndeVpk: f?.folgeEndeVpk ?? const Value.absent(),
+            abschnitte: abschnitteWert,
           ),
         );
   }
@@ -276,17 +247,18 @@ class ProduktionErfassenService {
         );
   }
 
-  /// Trägt den Folgeschritt zu der schon erfassten Produktion [historieId]
-  /// ein — seine Zeiten ([folge], null: wie sie sind) und die Fertigware
-  /// ([kgFertigware], null: wie sie ist). Rohware und Zeiten der Linie
-  /// bleiben; Verlust und kg/h werden neu gerechnet. Geht auch bei einer
-  /// Kurz-Erfassung, die keine Rohware trägt. [notiz] (etwa „erfasst von
-  /// AB") kommt mit „Folgeschritt:" an die Notiz.
-  static Future<void> folgeschrittEintragen({
+  /// Trägt einen weiteren Abschnitt zu der schon erfassten Produktion
+  /// [historieId] ein — seine Zeiten ([zeiten], null: wie sie sind) und,
+  /// im letzten, die Fertigware ([kgFertigware], null: wie sie ist).
+  /// Rohware und Zeiten des ersten Abschnitts bleiben; Verlust und kg/h
+  /// werden neu gerechnet. Geht auch bei einer Kurz-Erfassung, die keine
+  /// Rohware trägt. [notiz] (etwa „erfasst von AB") kommt mit „Abschnitt
+  /// n:" an die Notiz.
+  static Future<void> abschnittEintragen({
     required AppDatabase db,
     required String historieId,
+    AbschnittZeiten? zeiten,
     double? kgFertigware,
-    FolgeErfassung? folge,
     String? notiz,
   }) async {
     final h = await (db.select(db.productionHistory)
@@ -307,9 +279,11 @@ class ProduktionErfassenService {
     final n = notiz?.trim();
     final notizen = [
       if (h.notizen case final alt? when alt.trim().isNotEmpty) alt.trim(),
-      if (n != null && n.isNotEmpty) 'Folgeschritt: $n',
+      if (n != null && n.isNotEmpty)
+        zeiten == null
+            ? 'Fertigware: $n'
+            : 'Teil ${zeiten.nummer}: $n',
     ].join(' · ');
-    final f = folge?.felder;
     await (db.update(db.productionHistory)
           ..where((z) => z.id.equals(historieId)))
         .write(
@@ -318,10 +292,19 @@ class ProduktionErfassenService {
         verlustAnteil: Value(k.verlustAnteil),
         kgProStundeGegart: Value(k.kgProStundeGegart),
         notizen: Value(notizen.isEmpty ? null : notizen),
-        folgeDatum: f?.folgeDatum ?? const Value.absent(),
-        folgeStartzeit: f?.folgeStartzeit ?? const Value.absent(),
-        folgeEndzeit: f?.folgeEndzeit ?? const Value.absent(),
-        folgeEndeVpk: f?.folgeEndeVpk ?? const Value.absent(),
+        abschnitte: zeiten == null
+            ? const Value.absent()
+            : Value(
+                abschnittZeitenText(
+                  abschnittZeitenMit(abschnittZeitenVon(h), zeiten),
+                ),
+              ),
+        // Aus der Zeit vor Schema 46 — jetzt in [abschnitte].
+        folgeDatum: zeiten == null ? const Value.absent() : const Value(null),
+        folgeStartzeit:
+            zeiten == null ? const Value.absent() : const Value(null),
+        folgeEndzeit: zeiten == null ? const Value.absent() : const Value(null),
+        folgeEndeVpk: zeiten == null ? const Value.absent() : const Value(null),
         updatedAt: Value(DateTime.now()),
       ),
     );
@@ -336,7 +319,6 @@ class ProduktionErfassenService {
     required String historieId,
     required double kgFertigware,
     String? notiz,
-    FolgeErfassung? folge,
   }) async {
     final h = await (db.select(db.productionHistory)
           ..where((z) => z.id.equals(historieId)))
@@ -361,7 +343,6 @@ class ProduktionErfassenService {
         if (n != null && n.isNotEmpty) 'Fertigware: $n',
       ].join(' · '),
       vorhandeneId: h.id,
-      folge: folge,
     );
   }
 }

@@ -58,6 +58,10 @@ final boardPassendProvider = StateProvider<bool>((ref) => true);
 
 final boardKompaktProvider = StateProvider<bool>((ref) => true);
 
+/// Die Produktion (Wurzel der Kette), deren Teile gerade hervorgehoben
+/// sind — die Maus steht über einer ihrer Karten. null: keine.
+final boardKetteHervorgehobenProvider = StateProvider<String?>((ref) => null);
+
 /// EIN Schalter für die Ansicht der Woche — vorher zwei Knöpfe
 /// („Passend skalieren" und „Kompakt") mit fast derselben Wirkung.
 /// „Ganze Woche": skaliert und kompakt, alles auf einen Blick.
@@ -377,51 +381,21 @@ class _WeekBoardScreenState extends ConsumerState<WeekBoardScreen> {
     if (task.datum == ziel && !anlageWechselt && !abteilungWechselt) return;
 
     final db = ref.read(databaseProvider);
-    // Der Folgeschritt wandert als Ganzes: Seine übrigen Karten rücken um
-    // dieselbe Zahl Tage mit, der Abstand zwischen ihnen bleibt.
-    final tage = ziel.difference(task.datum).inHours / 24;
-    final mit = task.folgeschritt && tage.round() != 0
-        ? await weitereFolgeschritte(db, task)
-        : const <ProductionTask>[];
-    final jetzt = DateTime.now();
-    await db.transaction(() async {
-      await (db.update(db.productionTasks)
-            ..where((t) => t.id.isIn(task.mitgliederIds)))
-          .write(
-        ProductionTasksCompanion(
-          datum: Value(ziel),
-          maschineId: anlageWechselt
-              ? Value(zielSpur.maschineId)
-              : const Value.absent(),
-          abteilung: abteilungWechselt
-              ? Value(zielSpur.abteilung.dbValue)
-              : const Value.absent(),
-          updatedAt: Value(jetzt),
-        ),
-      );
-      for (final t in mit) {
-        await (db.update(db.productionTasks)
-              ..where((x) => x.id.equals(t.id)))
-            .write(
-          ProductionTasksCompanion(
-            datum: Value(tagPlus(t.datum, tage.round())),
-            updatedAt: Value(jetzt),
-          ),
-        );
-      }
-    });
-    if (mit.isNotEmpty && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Folgeschritt verschoben — '
-            '${mit.length == 1 ? 'eine weitere Karte rückt' : '${mit.length} weitere Karten rücken'} '
-            'mit.',
-          ),
-          duration: const Duration(seconds: 3),
-        ),
-      );
-    }
+    // Jeder Abschnitt einer Produktion wandert für sich — die anderen
+    // bleiben liegen.
+    await (db.update(db.productionTasks)
+          ..where((t) => t.id.isIn(task.mitgliederIds)))
+        .write(
+      ProductionTasksCompanion(
+        datum: Value(ziel),
+        maschineId:
+            anlageWechselt ? Value(zielSpur.maschineId) : const Value.absent(),
+        abteilung: abteilungWechselt
+            ? Value(zielSpur.abteilung.dbValue)
+            : const Value.absent(),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
     ref
         .read(autoBackupTriggerProvider)
         .fireDebounced(reason: 'Auftrag verschoben');
@@ -1876,30 +1850,77 @@ class _KartenInhalt extends ConsumerWidget {
             : null;
     const stichprobeHinweis = 'Stichprobe: Der Artikel ist eingemessen, '
         'diese Produktion bitte voll erfassen.';
-    const folgeHinweis = 'Folgeschritt (Abschnitt 2): läuft nach dem '
-        'Zwischenabschluss der Prozesskette — eigene Erfassung (Start, Ende '
-        'Auflegen, Ende VPK, Fertigware). Verschieben nimmt alle Karten des '
-        'Folgeschritts mit.';
-    const abschnitt1Hinweis = 'Abschnitt 1 einer Produktion in zwei '
-        'Schritten: bis zum Zwischenabschluss. Der Folgeschritt steht als '
-        'eigene Karte im Board und lässt sich für sich verschieben.';
+    // Abschnitte: „2/3" — jeder ist eine eigene Karte.
+    final abschnittText = task.abschnittText;
+    final abschnittHinweis = abschnittText == null
+        ? ''
+        : 'Teil ${task.abschnitt} von ${task.abschnitte}'
+            '${task.abschnittName == null ? '' : ' · ${task.abschnittName}'}'
+            ' — lässt sich für sich verschieben. Maus darüber: alle Teile '
+            'dieser Produktion leuchten auf. '
+            '${task.abschnittErfassen ? 'Wird in der App erfasst.' : 'Nach Leistungsdaten: nur im Board, nicht in der App.'}';
+    // Abschnitt ohne Erfassung: gestrichelter Rand — für ihn kommt nichts
+    // zurück.
+    final gestrichelt = abschnittText != null && !task.abschnittErfassen;
+    // Liegt ein früherer Abschnitt an einem späteren Tag: Warnung.
+    final vorAbschnitt = task.vorAbschnitt;
+    final reihenfolgeHinweis = vorAbschnitt == null
+        ? ''
+        : 'Teil ${task.abschnitt} liegt vor Teil $vorAbschnitt '
+            'dieser Produktion — bitte die Reihenfolge prüfen.';
     // Erledigt: blassgrün hinterlegt und grün umrandet — so sieht man in
     // der ganzen Woche auf einen Blick, was schon durch ist.
     final erledigt = task.erledigt != null;
     final hintergrund =
         erledigt ? _erledigtFlaeche(context) : theme.colorScheme.surface;
     final rahmen = erledigt ? _erledigtRahmen(context) : theme.dividerColor;
+    final randFarbe = gestrichelt ? Colors.transparent : rahmen;
+    // Teile einer Produktion: Maus über einer Karte hebt alle hervor.
+    final hervor = abschnittText != null &&
+        ref.watch(
+          boardKetteHervorgehobenProvider.select((k) => k == task.kettenId),
+        );
+    Widget mitRand(Widget karte) {
+      var w = gestrichelt
+          ? CustomPaint(
+              foregroundPainter: _GestricheltRahmen(
+                farbe: theme.colorScheme.onSurfaceVariant,
+              ),
+              child: karte,
+            )
+          : karte;
+      if (abschnittText == null) return w;
+      w = MouseRegion(
+        onEnter: (_) => ref
+            .read(boardKetteHervorgehobenProvider.notifier)
+            .state = task.kettenId,
+        onExit: (_) {
+          final n = ref.read(boardKetteHervorgehobenProvider.notifier);
+          if (n.state == task.kettenId) n.state = null;
+        },
+        child: w,
+      );
+      if (!hervor) return w;
+      return Container(
+        foregroundDecoration: BoxDecoration(
+          borderRadius: AppMasse.ecken,
+          border: Border.all(color: theme.colorScheme.primary, width: 2.5),
+        ),
+        child: w,
+      );
+    }
 
     // Kompaktvariante: alles in EINER Zeile — Ketten-Kante, Kürzel der
     // Abteilung, Produktname (einzeilig), rechts die Kennzahl und der
     // Haken. So passt ein ganzer Tag ohne Scrollen ins Bild.
     if (kompakt) {
-      return Container(
+      return mitRand(
+        Container(
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: hintergrund,
           borderRadius: AppMasse.ecken,
-          border: Border.all(color: rahmen),
+          border: Border.all(color: randFarbe),
         ),
         child: IntrinsicHeight(
           child: Row(
@@ -1934,25 +1955,32 @@ class _KartenInhalt extends ConsumerWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              if (task.folgeschritt || task.abschnitt1) ...[
+              if (abschnittText != null) ...[
                 const SizedBox(width: 4),
                 Tooltip(
-                  message:
-                      task.folgeschritt ? folgeHinweis : abschnitt1Hinweis,
+                  message: abschnittHinweis,
                   child: Text(
-                    task.folgeschritt ? '2/2' : '1/2',
-                    key: ValueKey(
-                      task.folgeschritt
-                          ? 'karte-folgeschritt'
-                          : 'karte-abschnitt1',
-                    ),
+                    abschnittText,
+                    key: const ValueKey('karte-abschnitt'),
                     style: TextStyle(
                       fontSize: 9.5,
                       fontWeight: FontWeight.w800,
-                      color: theme.colorScheme.onSurfaceVariant,
+                      color: vorAbschnitt != null
+                          ? theme.colorScheme.error
+                          : theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ),
+                if (vorAbschnitt != null)
+                  Tooltip(
+                    message: reihenfolgeHinweis,
+                    child: Icon(
+                      Icons.warning_amber_rounded,
+                      key: const ValueKey('karte-reihenfolge'),
+                      size: 13,
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
               ],
               if (stichprobe) ...[
                 const SizedBox(width: 4),
@@ -1986,15 +2014,17 @@ class _KartenInhalt extends ConsumerWidget {
             ],
           ),
         ),
+      ),
       );
     }
 
-    return Container(
+    return mitRand(
+      Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: hintergrund,
         borderRadius: AppMasse.ecken,
-        border: Border.all(color: rahmen),
+        border: Border.all(color: randFarbe),
         // Schatten nur, solange die Karte gezogen wird — als Rückmeldung,
         // dass sie „in der Hand" ist.
         boxShadow: dragging
@@ -2067,22 +2097,27 @@ class _KartenInhalt extends ConsumerWidget {
                                   color: theme.colorScheme.onSurfaceVariant,
                                 ),
                               ),
-                              if (task.folgeschritt) ...[
+                              if (abschnittText != null) ...[
                                 const SizedBox(height: 4),
-                                const StatusMarke(
-                                  '2/2 · Folgeschritt',
-                                  key: ValueKey('karte-folgeschritt'),
-                                  icon: Icons.subdirectory_arrow_right,
-                                  hinweis: folgeHinweis,
-                                ),
-                              ] else if (task.abschnitt1) ...[
-                                const SizedBox(height: 4),
-                                const StatusMarke(
-                                  '1/2 · Abschnitt 1',
-                                  key: ValueKey('karte-abschnitt1'),
+                                StatusMarke(
+                                  task.abschnittErfassen
+                                      ? 'Teil $abschnittText'
+                                      : 'Teil $abschnittText · '
+                                          'nach Leistungsdaten',
+                                  key: const ValueKey('karte-abschnitt'),
                                   icon: Icons.flag_outlined,
-                                  hinweis: abschnitt1Hinweis,
+                                  hinweis: abschnittHinweis,
                                 ),
+                                if (vorAbschnitt != null) ...[
+                                  const SizedBox(height: 4),
+                                  StatusMarke(
+                                    'liegt vor Teil $vorAbschnitt',
+                                    key: const ValueKey('karte-reihenfolge'),
+                                    art: StatusArt.fehler,
+                                    icon: Icons.warning_amber_rounded,
+                                    hinweis: reihenfolgeHinweis,
+                                  ),
+                                ],
                               ],
                               if (stichprobe) ...[
                                 const SizedBox(height: 4),
@@ -2129,6 +2164,7 @@ class _KartenInhalt extends ConsumerWidget {
           ],
         ),
       ),
+    ),
     );
   }
 }
@@ -3968,7 +4004,9 @@ class _SchrittTagKarte extends StatelessWidget {
                       Text(
                         [
                           abt?.anzeigeName ?? schritt.abteilungDbValue,
-                          if (schritt.folgeschritt) 'Folgeschritt',
+                          if (schritt.abschnitt case final a?)
+                            'Teil $a/${schritt.abschnitte}'
+                                '${schritt.abschnittErfassen ? '' : ' (nach Leistungsdaten)'}',
                         ].join(' · '),
                         style: TextStyle(
                           fontWeight: FontWeight.w700,
@@ -4892,4 +4930,36 @@ class _VorgabeDialogState extends State<_VorgabeDialog> {
       ],
     );
   }
+}
+
+/// Gestrichelter Rand einer Karte — für Abschnitte ohne Erfassung.
+class _GestricheltRahmen extends CustomPainter {
+  const _GestricheltRahmen({required this.farbe});
+
+  final Color farbe;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rrect = AppMasse.ecken.toRRect(
+      Rect.fromLTWH(0.5, 0.5, size.width - 1, size.height - 1),
+    );
+    final pfad = Path()..addRRect(rrect);
+    final stift = Paint()
+      ..color = farbe.withValues(alpha: 0.7)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+    const strich = 5.0;
+    const luecke = 3.0;
+    for (final m in pfad.computeMetrics()) {
+      var d = 0.0;
+      while (d < m.length) {
+        final bis = d + strich < m.length ? d + strich : m.length;
+        canvas.drawPath(m.extractPath(d, bis), stift);
+        d += strich + luecke;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GestricheltRahmen alt) => alt.farbe != farbe;
 }

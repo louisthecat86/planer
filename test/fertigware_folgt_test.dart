@@ -4,42 +4,49 @@ import 'package:drift/drift.dart' show Value;
 import 'package:erfassung_format/erfassung_format.dart'
     show ErfassteProduktion, ErfassungsArt, ErfassungsErgebnis, kFormatVersion;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:produktion_planer/core/constants/abteilungen.dart';
 import 'package:produktion_planer/core/constants/linien_ende.dart';
 import 'package:produktion_planer/core/database/database.dart';
 import 'package:produktion_planer/core/services/erledigt_service.dart';
 import 'package:produktion_planer/core/services/produktion_erfassen_service.dart';
 import 'package:produktion_planer/core/services/prozesskette_service.dart';
-import 'package:produktion_planer/features/board/board_providers.dart'
-    show BoardTask, kettenMitFolgeschritt, weitereFolgeschritte;
 import 'package:produktion_planer/features/erfassung/fertigware_offen.dart';
+import 'package:produktion_planer/features/erfassung/geplante_produktion.dart';
 import 'package:produktion_planer/features/handy_erfassung/handy_erfassung_dienst.dart';
 import 'package:produktion_planer/features/whiteboard/whiteboard_provider.dart'
     show berechneSchrittPlan, erstelleTasksAusPlan, planBloecke;
 
 import 'helpers/test_db.dart';
 
-/// Artikel mit Zwischenabschluss in der Prozesskette: Abschnitt 1 (die
-/// Linie) und der Folgeschritt danach — eigene Karte, eigene Erfassung.
+/// Artikel in Teilen: Je Anlage „in der App" oder „nach Leistungsdaten" —
+/// wo das wechselt, beginnt ein neuer Teil, der für sich im Board steht.
 /// Alle Artikel erfunden.
+///
+/// p1, wie eine Bratwurst in Scheiben:
+/// - Teil 1 (Leistungsdaten): s1 Kutter
+/// - Teil 2 (erster erfasster): s2 Braten, s3 Froster (Bratstraße)
+/// - Teil 3 (Leistungsdaten): s4 Rollenschneider (Bratstraße)
+/// - Teil 4 (letzter erfasster): s5 Verpacken
 void main() {
   late AppDatabase db;
   var n = 0;
   final heute = DateTime(2026, 12, 11);
+  final gestern = DateTime(2026, 12, 10);
 
   setUp(() async {
     db = testDatenbank();
     n = 0;
-    await seedArtikel(db, id: 'p1', nummer: '9101', bezeichnung: 'Rouladen');
+    await seedArtikel(db, id: 'p1', nummer: '9101', bezeichnung: 'Bratwurst');
     await seedArtikel(db, id: 'p2', nummer: '9102', bezeichnung: 'Würfel');
-    // p1: Braten → Abkühlen | Kochen im Beutel → Verpacken.
+    // Der Kutter ohne Leistungsdaten — er soll nie mit der Messung der
+    // Bratstraße rechnen.
     await seedSchritt(
       db,
       id: 's1',
       productId: 'p1',
       reihenfolge: 1,
-      abteilung: 'bratstrasse',
-      prozessschritt: 'Braten',
+      abteilung: 'kutterabteilung',
+      basisMengeKg: 0,
+      basisDauerMinuten: 0,
     );
     await seedSchritt(
       db,
@@ -47,7 +54,7 @@ void main() {
       productId: 'p1',
       reihenfolge: 2,
       abteilung: 'bratstrasse',
-      prozessschritt: 'Abkühlen',
+      prozessschritt: 'Braten',
     );
     await seedSchritt(
       db,
@@ -55,108 +62,192 @@ void main() {
       productId: 'p1',
       reihenfolge: 3,
       abteilung: 'bratstrasse',
-      prozessschritt: 'Kochen im Beutel',
+      prozessschritt: 'Froster',
     );
     await seedSchritt(
       db,
       id: 's4',
       productId: 'p1',
       reihenfolge: 4,
-      abteilung: 'verpackung',
+      abteilung: 'bratstrasse',
+      prozessschritt: 'Schneiden',
     );
     await seedSchritt(
       db,
       id: 's5',
+      productId: 'p1',
+      reihenfolge: 5,
+      abteilung: 'verpackung',
+      prozessschritt: 'Verpacken',
+    );
+    await seedSchritt(
+      db,
+      id: 's9',
       productId: 'p2',
       reihenfolge: 1,
       abteilung: 'bratstrasse',
     );
-    await ProzesskettenService.setzeZwischenabschluss(db, 'p1', 's2');
+    // Kutter und Rollenschneider (an der Bratstraße) nach Leistungsdaten,
+    // der Rest in der App: vier Teile.
+    await ProzesskettenService.setzeAppErfassen(db, 's1', app: false);
+    await ProzesskettenService.setzeAppErfassen(db, 's4', app: false);
   });
   tearDown(() => db.close());
 
   Future<List<ProductStep>> schritte(String productId) =>
       ProzesskettenService.schritte(db, productId);
 
-  Future<void> erfasse(
-    String productId,
+  Future<String> erfasse(
     DateTime tag, {
     double? roh = 100,
     double? fertig,
     String quelle = 'app',
-  }) =>
-      db.into(db.productionHistory).insert(
-            ProductionHistoryCompanion.insert(
-              id: 'h${++n}',
-              productId: productId,
-              datum: tag,
-              kgRohware: Value(roh),
-              kgFertigware: Value(fertig),
-              startzeit: const Value('06:00'),
-              endzeit: const Value('08:00'),
-              quelle: Value(quelle),
-            ),
-          );
+    String productId = 'p1',
+  }) async {
+    final id = 'h${++n}';
+    await db.into(db.productionHistory).insert(
+          ProductionHistoryCompanion.insert(
+            id: id,
+            productId: productId,
+            datum: tag,
+            kgRohware: Value(roh),
+            kgFertigware: Value(fertig),
+            startzeit: const Value('06:00'),
+            endzeit: const Value('08:00'),
+            quelle: Value(quelle),
+          ),
+        );
+    return id;
+  }
 
-  group('Zwischenabschluss in der Kette', () {
-    test('gesetzt, versetzt, entfernt — höchstens einer', () async {
-      expect(zwischenabschlussIndex(await schritte('p1')), 1);
-      expect(LinienEnde.von(await schritte('p1')), LinienEnde.abschnitt1);
-      expect(folgeschrittIds(await schritte('p1')), {'s3', 's4'});
-      expect(LinienEnde.von(await schritte('p2')), LinienEnde.vpk);
+  /// Plant p1 mit [fertigKg] und legt den Kutter auf [kutterTag], alles
+  /// andere auf heute. Gibt die Wurzel zurück.
+  Future<String> plane({double fertigKg = 80, DateTime? kutterTag}) async {
+    final plan = await berechneSchrittPlan(
+      db: db,
+      productId: 'p1',
+      mengeKg: fertigKg,
+      startTag: heute,
+    );
+    final wurzel = await erstelleTasksAusPlan(
+      db: db,
+      productId: 'p1',
+      schritte: plan.schritte,
+    );
+    if (kutterTag != null) {
+      await (db.update(db.productionTasks)
+            ..where((t) => t.id.equals(wurzel!)))
+          .write(ProductionTasksCompanion(datum: Value(kutterTag)));
+    }
+    return wurzel!;
+  }
 
-      await ProzesskettenService.setzeZwischenabschluss(db, 'p1', 's3');
-      final neu = await schritte('p1');
+  group('Abschnitte in der Kette', () {
+    test('vier Teile: Wechsel zwischen App und Leistungsdaten', () async {
+      final a = abschnitteVon(await schritte('p1'));
+      expect([for (final x in a) x.nummer], [1, 2, 3, 4]);
+      expect([for (final x in a) x.erfassen], [false, true, false, true]);
+      expect([for (final x in a) x.letzter], [false, false, false, true]);
       expect(
-        [for (final s in neu) s.zwischenabschlussDanach ?? false],
-        [false, false, true, false],
+        [for (final x in a) x.endeText],
+        ['Ende Teil 1', 'Ende Teil 2', 'Ende Teil 3', 'Ende VPK'],
       );
-      expect(folgeschrittIds(neu), {'s4'});
-
-      await ProzesskettenService.setzeZwischenabschluss(db, 'p1', null);
-      expect(hatZwischenabschluss(await schritte('p1')), isFalse);
+      expect(ersterErfassterAbschnitt(a), 2);
+      expect(letzterErfassterAbschnitt(a), 4);
+      expect(abschnittJeSchritt(await schritte('p1')), {
+        's1': 1,
+        's2': 2,
+        's3': 2,
+        's4': 3,
+        's5': 4,
+      });
+      expect(hatZwischenabschluss(await schritte('p2')), isFalse);
+      expect(await artikelMitZwischenabschluss(db), {'p1'});
     });
 
-    test('am letzten Schritt zählt er nicht', () async {
-      await ProzesskettenService.setzeZwischenabschluss(db, 'p1', 's4');
-      expect(hatZwischenabschluss(await schritte('p1')), isFalse);
-      expect(await artikelMitZwischenabschluss(db), isEmpty);
+    test('Namen, was erfasst wird, Stationen je Teil', () async {
+      final kette = await schritte('p1');
+      final a = abschnitteVon(kette);
+      expect(
+        [for (final x in a) x.name],
+        [null, 'Braten', 'Schneiden', 'Verpacken'],
+      );
+      expect(
+        [for (final x in a) x.erfasstText(a)],
+        [
+          'nach Leistungsdaten — nicht in der App',
+          'App: Rohware, Fleisch, Zeiten',
+          'nach Leistungsdaten — nicht in der App',
+          'App: Zeiten, Ende VPK, Fertigware',
+        ],
+      );
+      // Der Rollenschneider teilt die Bratstraße: zwei Stationen, wie zwei
+      // Karten im Board.
+      expect(
+        [
+          for (final b in ProzesskettenService.bloeckeMitAbschnitten(kette))
+            [for (final s in b) s.id].join(','),
+        ],
+        ['s1', 's2,s3', 's4', 's5'],
+      );
     });
 
-    test('der Plan trennt — auch mitten in einer Abteilung', () async {
+    test('alles in der App oder alles nach Leistungsdaten: ein Teil',
+        () async {
+      await ProzesskettenService.setzeAppErfassen(db, 's4', app: true);
+      expect(abschnitteVon(await schritte('p1')), hasLength(2));
+      await ProzesskettenService.setzeAppErfassen(db, 's1', app: true);
+      expect(hatZwischenabschluss(await schritte('p1')), isFalse);
+      for (final id in ['s1', 's2', 's3', 's4', 's5']) {
+        await ProzesskettenService.setzeAppErfassen(db, id, app: false);
+      }
+      final a = abschnitteVon(await schritte('p1'));
+      expect(a, hasLength(1));
+      expect((a.single.erfassen, a.single.letzter), (true, true));
+    });
+
+    test('nach dem letzten erfassten Teil: Fertigware dort', () async {
+      await ProzesskettenService.setzeAppErfassen(db, 's5', app: false);
+      final a = abschnitteVon(await schritte('p1'));
+      // [s1] [s2,s3] [s4,s5] — der zweite Teil trägt die Fertigware.
+      expect([for (final x in a) x.letzter], [false, true, false]);
+      expect(a[1].endeText, 'Ende VPK');
+      expect(letzterErfassterAbschnitt(a), 2);
+    });
+
+    test('Leistungsdaten je Abschnitt, auch mitten in einer Abteilung',
+        () async {
+      await ProzesskettenService.setzeLeistungsdaten(
+        db,
+        productId: 'p1',
+        stepId: 's4',
+        mengeKg: 200,
+        minuten: 50,
+      );
+      final s = {for (final x in await schritte('p1')) x.id: x};
+      // Die Werte am Braten (Abschnitt 2) bleiben stehen.
+      expect((s['s2']!.basisMengeKg, s['s2']!.basisDauerMinuten), (100, 60));
+      expect((s['s4']!.basisMengeKg, s['s4']!.basisDauerMinuten), (200, 50));
+    });
+  });
+
+  group('Planung', () {
+    test('der Plan trennt je Abschnitt und Abteilung', () async {
       final bloecke = planBloecke(await schritte('p1'));
       // Als Text: Records vergleichen Listen nicht nach Inhalt.
       expect(
         [
           for (final b in bloecke)
             '${[for (final s in b.schritte) s.id].join(',')}'
-                '${b.folge ? ' folge' : ''}',
+                ' a${b.abschnitt?.nummer}'
+                '${b.ersterImAbschnitt ? ' erster' : ''}',
         ],
-        ['s1,s2', 's3 folge', 's4 folge'],
+        ['s1 a1 erster', 's2,s3 a2 erster', 's4 a3 erster', 's5 a4 erster'],
       );
-
-      final plan = await berechneSchrittPlan(
-        db: db,
-        productId: 'p1',
-        mengeKg: 100,
-        startTag: heute,
-      );
-      expect(
-        [for (final s in plan.schritte) s.folgeschritt],
-        [false, true, true],
-      );
-      await erstelleTasksAusPlan(
-        db: db,
-        productId: 'p1',
-        schritte: plan.schritte,
-      );
-      final tasks = await db.select(db.productionTasks).get();
-      expect(tasks.where((t) => t.folgeschritt ?? false), hasLength(2));
-      expect(tasks.where((t) => t.folgeschritt == null), hasLength(1));
     });
 
-    test('Folgeschritt-Dauer: gemessen, nie die Zeit der Linie', () async {
-      // Linie 2 h für 100 kg, Folgeschritt 1 h — beides gemessen.
+    test('jeder Abschnitt rechnet mit seiner Grundlage', () async {
+      // Gemessen: Teil 2 in 2 h, Teil 4 in 1 h — für 100 kg.
       await db.into(db.productionHistory).insert(
             ProductionHistoryCompanion.insert(
               id: 'hx',
@@ -166,8 +257,11 @@ void main() {
               kgFertigware: const Value(80),
               startzeit: const Value('06:00'),
               endzeit: const Value('08:00'),
-              folgeStartzeit: const Value('07:00'),
-              folgeEndzeit: const Value('08:00'),
+              abschnitte: Value(
+                abschnittZeitenText([
+                  const AbschnittZeiten(nummer: 4, start: '07:00', ende: '08:00'),
+                ]),
+              ),
               quelle: const Value('app'),
             ),
           );
@@ -177,24 +271,13 @@ void main() {
         mengeKg: 80,
         startTag: heute,
       );
-      // Ausbeute 0,8: 80 kg Fertigware brauchen 100 kg Rohware.
-      expect(plan.schritte.first.dauerMinuten, 120);
-      // Gemessen wird der Folgeschritt an seinem ersten Block …
-      expect(plan.schritte[1].dauerMinuten, 60);
-      // … die Verpackung danach rechnet mit ihren Leistungsdaten
-      // (100 kg in 60 min, hier 80 kg Fertigware).
-      expect(plan.schritte[2].dauerMinuten, 48);
-    });
-  });
-
-  group('Erledigt im Board', () {
-    test('Linie mit Abschnitt 1, Folgeschritt erst mit seiner Erfassung',
-        () async {
-      final plan = await berechneSchrittPlan(
-        db: db,
-        productId: 'p1',
-        mengeKg: 100,
-        startTag: heute,
+      expect([for (final s in plan.schritte) s.abschnitt], [1, 2, 3, 4]);
+      expect(
+        [for (final s in plan.schritte) s.dauerMinuten],
+        // Kutter: ohne Leistungsdaten ein Platzhalter — nie die Messung
+        // der Bratstraße. Braten: Ø der Produktionen. Rollenschneider:
+        // Leistungsdaten (100 kg in 60 min). Verpacken: Ø von Teil 4.
+        [kPlatzhalterMinutenFuerTest, 120, 60, 60],
       );
       await erstelleTasksAusPlan(
         db: db,
@@ -202,195 +285,152 @@ void main() {
         schritte: plan.schritte,
       );
       final tasks = await db.select(db.productionTasks).get();
-      final linie = tasks.where((t) => !(t.folgeschritt ?? false)).toList();
-      final folge = tasks.where((t) => t.folgeschritt ?? false).toList();
+      expect(
+        [for (final t in tasks) t.abschnitt]..sort(),
+        [1, 2, 3, 4],
+      );
+    });
+  });
 
-      // Abschnitt 1 erfasst: teilabgeschlossen.
-      await erfasse('p1', heute);
+  group('Erledigt und Tag der Produktion', () {
+    test('Tag des ersten erfassten Abschnitts, jeder Abschnitt für sich',
+        () async {
+      // Gekuttert wird am Vortag — erfasst am Tag der Bratstraße.
+      await plane(kutterTag: gestern);
+      final tasks = await db.select(db.productionTasks).get();
+      int nr(ProductionTask t) => t.abschnitt!;
+
+      final h = await erfasse(heute);
       var stand = await ErledigtService.stand(db, tasks);
-      expect(linie.every((t) => stand[t.id] == Erledigt.erfasst), isTrue);
-      expect(folge.every((t) => stand[t.id] == null), isTrue);
+      expect(
+        {for (final t in tasks) nr(t): stand[t.id]},
+        {1: Erledigt.erfasst, 2: Erledigt.erfasst, 3: null, 4: null},
+      );
 
-      // Folgeschritt mit Fertigware: fertig.
-      await ProduktionErfassenService.speichere(
+      await ProduktionErfassenService.abschnittEintragen(
         db: db,
-        productId: 'p1',
-        datum: heute,
-        kgRohware: 100,
-        kgFertigware: 85,
-        startzeit: '06:00',
-        endzeit: '08:00',
-        vorhandeneId: 'h1',
-        folge: FolgeErfassung(
-          datum: DateTime(2026, 12, 12),
-          startzeit: '07:00',
-          endzeit: '08:30',
-          endeVpk: '09:10',
+        historieId: h,
+        zeiten: AbschnittZeiten(
+          nummer: 4,
+          tag: DateTime(2026, 12, 12),
+          start: '07:00',
+          ende: '08:30',
+          bis: '09:10',
         ),
+        kgFertigware: 85,
       );
       stand = await ErledigtService.stand(db, tasks);
       expect(tasks.every((t) => stand[t.id] == Erledigt.erfasst), isTrue);
 
-      final h = await (db.select(db.productionHistory)
-            ..where((z) => z.id.equals('h1')))
-          .getSingle();
-      expect(h.folgeDatum, DateTime(2026, 12, 12));
-      expect(
-        (h.folgeStartzeit, h.folgeEndzeit, h.folgeEndeVpk),
-        ('07:00', '08:30', '09:10'),
-      );
-      expect(h.verlustAnteil, closeTo(0.15, 1e-9));
+      final zeile = (await db.select(db.productionHistory).get()).single;
+      final z = abschnittZeitenNr(zeile, 4)!;
+      expect((z.tag, z.start, z.ende, z.bis), (
+        DateTime(2026, 12, 12),
+        '07:00',
+        '08:30',
+        '09:10',
+      ));
+      expect(zeile.verlustAnteil, closeTo(0.15, 1e-9));
     });
 
-    test('Speichern ohne Folgeschritt lässt ihn, wie er ist', () async {
-      await erfasse('p1', heute);
+    test('in der Produktionserfassung steht der erste erfasste Abschnitt',
+        () async {
+      final wurzel = await plane(kutterTag: gestern);
+      final geplant = await geplanteProduktionenLaden(
+        db,
+        gestern,
+        DateTime(2026, 12, 14),
+      );
+      final alle = [for (final l in geplant.values) ...l];
+      expect(alle, hasLength(1));
+      final g = alle.single;
+      expect(g.task.id, isNot(wurzel));
+      expect(g.task.datum, heute);
+      expect(g.abschnitt, 2);
+      expect(g.wurzel?.id, wurzel);
+    });
+
+    test('Speichern ohne Abschnitte lässt sie, wie sie sind', () async {
+      final h = await erfasse(heute);
       await ProduktionErfassenService.speichere(
         db: db,
         productId: 'p1',
         datum: heute,
         kgRohware: 100,
-        vorhandeneId: 'h1',
-        folge: const FolgeErfassung(startzeit: '07:00', endzeit: '08:00'),
+        vorhandeneId: h,
+        abschnitte: const [
+          AbschnittZeiten(nummer: 4, start: '07:00', ende: '08:00'),
+        ],
       );
       await ProduktionErfassenService.fertigwareNachtragen(
         db: db,
-        historieId: 'h1',
+        historieId: h,
         kgFertigware: 90,
       );
-      final h = await (db.select(db.productionHistory)
-            ..where((z) => z.id.equals('h1')))
-          .getSingle();
-      expect((h.folgeStartzeit, h.folgeEndzeit), ('07:00', '08:00'));
-      expect(h.kgFertigware, 90);
+      final zeile = (await db.select(db.productionHistory).get()).single;
+      expect(abschnittZeitenNr(zeile, 4)?.start, '07:00');
+      expect(zeile.kgFertigware, 90);
     });
   });
 
-  group('Folgeschritt offen', () {
-    test('nur teilabgeschlossene Produktionen von Artikeln mit '
-        'Zwischenabschluss', () async {
-      // Gestern, ohne Folgeschritt: offen.
-      await erfasse('p1', DateTime(2026, 12, 10));
-      // Vorgestern, schon mit Fertigware.
-      await erfasse('p1', DateTime(2026, 12, 9), fertig: 92);
-      // Kurz-Erfassung: nichts gewogen.
+  group('Abschnitt offen', () {
+    test('nur teilabgeschlossene Produktionen von Artikeln mit Abschnitten',
+        () async {
+      await erfasse(DateTime(2026, 12, 10));
+      await erfasse(DateTime(2026, 12, 9), fertig: 92);
       await erfasse(
-        'p1',
         DateTime(2026, 12, 8),
         roh: null,
         quelle: kQuelleNurZeiten,
       );
-      // Zu alt.
-      await erfasse('p1', DateTime(2026, 10, 1));
-      // Anderer Artikel ohne Zwischenabschluss.
-      await erfasse('p2', DateTime(2026, 12, 10));
-      // Heute, ohne Folgeschritt: auch schon dabei.
-      await erfasse('p1', heute);
+      await erfasse(DateTime(2026, 10, 1));
+      await erfasse(DateTime(2026, 12, 10), productId: 'p2');
+      await erfasse(heute);
 
       final offen = await offeneFertigwareLaden(db, heute: heute);
       expect(
-        [for (final o in offen) (o.eintrag.datum, o.artikelNummer)],
-        [(DateTime(2026, 12, 10), '9101'), (heute, '9101')],
+        [
+          for (final o in offen)
+            (o.eintrag.datum, o.artikelNummer, o.abschnitt.nummer),
+        ],
+        [(DateTime(2026, 12, 10), '9101', 4), (heute, '9101', 4)],
       );
-      expect(offen.first.artikelName, 'Rouladen');
-    });
-
-    test('Zwischenabschluss entfernt: nichts mehr offen', () async {
-      await erfasse('p1', DateTime(2026, 12, 10));
-      await ProzesskettenService.setzeZwischenabschluss(db, 'p1', null);
-      expect(await offeneFertigwareLaden(db, heute: heute), isEmpty);
-    });
-
-    test('aufs Handy und zurück: Fertigware in die vorhandene Erfassung',
-        () async {
-      await erfasse('p1', DateTime(2026, 12, 10));
-      final dienst = HandyErfassungDienst(db);
-      final paket = await dienst.paketErstellen(
-        von: heute,
-        bis: heute,
-        jetzt: heute,
-      );
-      final nachtrag = paket.produktionen.single;
-      expect(nachtrag.art, ErfassungsArt.fertigwareNachtragen);
-      expect(nachtrag.id, 'h1');
-      expect(nachtrag.rohKg, 100);
-      expect(nachtrag.linienEndeText, 'Ende Abschnitt 1');
-      expect(nachtrag.fertigwareFolgt, isTrue);
-
-      ErfassungsErgebnis ergebnis(double fertig) => ErfassungsErgebnis(
-            paketId: paket.id,
-            erstellt: heute,
-            produktionen: [
-              ErfassteProduktion(
-                produktionId: 'h1',
-                artikelId: 'p1',
-                artikel: 'Rouladen',
-                datum: DateTime(2026, 12, 10),
-                rohKg: 100,
-                fertigKg: fertig,
-                kuerzel: 'AB',
-                erfasstAm: heute,
-                nurFertigware: true,
-              ),
-            ],
-          );
-
-      // Mehr als Rohware: abgelehnt.
-      final falsch = await dienst.vorschau(ergebnis(120));
-      expect(falsch.produktionen.single.stand, ProduktionStand.fehlerhaft);
-
-      final v = await dienst.vorschau(ergebnis(85));
-      expect(v.produktionen.single.stand, ProduktionStand.neu);
-      await dienst.uebernehmen(produktionen: v.produktionen, werte: const []);
-
-      final zeilen = await db.select(db.productionHistory).get();
-      expect(zeilen, hasLength(1), reason: 'keine zweite Zeile');
-      final h = zeilen.single;
-      expect(h.kgFertigware, 85);
-      expect(h.verlustAnteil, closeTo(0.15, 1e-9));
-      expect((h.startzeit, h.endzeit), ('06:00', '08:00'));
-      expect(h.notizen, 'Folgeschritt: erfasst von AB');
-      expect(await offeneFertigwareLaden(db, heute: heute), isEmpty);
-
-      // Noch einmal: schon eingetragen — anhaken überschreibt.
-      final nochmal = await dienst.vorschau(ergebnis(86));
-      expect(nochmal.produktionen.single.stand, ProduktionStand.schonErfasst);
     });
   });
 
-  group('Folgeschritt übers Handy', () {
-    test('eigene Karte am Tag des Folgeschritts, beides in einem Ergebnis',
+  group('Handy', () {
+    test('Karten je erfasstem Abschnitt, beides in einem Ergebnis',
         () async {
       final morgen = DateTime(2026, 12, 12);
-      final plan = await berechneSchrittPlan(
-        db: db,
-        productId: 'p1',
-        mengeKg: 85,
-        startTag: heute,
-      );
-      final wurzel = await erstelleTasksAusPlan(
-        db: db,
-        productId: 'p1',
-        schritte: plan.schritte,
-      );
-      // Der Folgeschritt läuft am nächsten Tag.
+      final wurzel = await plane(kutterTag: gestern);
+      // Teil 4 läuft am nächsten Tag.
       await (db.update(db.productionTasks)
-            ..where((t) => t.folgeschritt.equals(true)))
+            ..where((t) => t.abschnitt.equals(4)))
           .write(ProductionTasksCompanion(datum: Value(morgen)));
 
       final dienst = HandyErfassungDienst(db);
       final paket = await dienst.paketErstellen(
-        von: heute,
+        von: gestern,
         bis: morgen,
         jetzt: heute,
       );
       expect(paket.toJson()['version'], kFormatVersion);
-      final linie =
-          paket.produktionen.singleWhere((p) => p.id == wurzel);
-      expect(linie.linienEndeText, 'Ende Abschnitt 1');
+      // Der Kutter (Leistungsdaten) kommt nicht aufs Handy.
+      expect(paket.produktionen.where((p) => p.id == wurzel), isEmpty);
+      final linie = paket.produktionen.singleWhere((p) => p.abschnitt == 2);
+      expect(linie.datum, heute);
+      expect(linie.linienEndeText, 'Ende Teil 2');
       expect(linie.fertigwareFolgt, isTrue);
       final folge = paket.produktionen.singleWhere((p) => p.folgeschritt);
-      expect(folge.kettenId, wurzel);
-      expect(folge.datum, morgen);
+      expect((folge.abschnitt, folge.kettenId, folge.datum), (4, wurzel, morgen));
+      expect(folge.linienEndeText, 'Ende VPK');
+      expect(folge.fertigwareFolgt, isFalse);
+      // Die Schritte kennen ihren Abschnitt.
+      final artikel = paket.artikel.firstWhere((a) => a.id == 'p1');
+      expect(
+        [for (final s in artikel.schritte) s.abschnitt],
+        [1, 2, 2, 3, 4],
+      );
 
       final ergebnis = ErfassungsErgebnis(
         paketId: paket.id,
@@ -399,7 +439,7 @@ void main() {
           ErfassteProduktion(
             produktionId: folge.id,
             artikelId: 'p1',
-            artikel: 'Rouladen',
+            artikel: 'Bratwurst',
             datum: morgen,
             rohKg: 100,
             fertigKg: 85,
@@ -411,11 +451,12 @@ void main() {
             folgeschritt: true,
             kettenId: wurzel,
             folgeTag: morgen,
+            abschnitt: 4,
           ),
           ErfassteProduktion(
-            produktionId: wurzel!,
+            produktionId: linie.id,
             artikelId: 'p1',
-            artikel: 'Rouladen',
+            artikel: 'Bratwurst',
             datum: heute,
             rohKg: 100,
             fleischKg: 60,
@@ -426,11 +467,8 @@ void main() {
           ),
         ],
       );
-      // Hin und zurück als Datei.
       final gelesen = ErfassungsErgebnis.ausText(ergebnis.alsText());
-      expect(gelesen.produktionen.first.folgeschritt, isTrue);
-      expect(gelesen.produktionen.first.kettenId, wurzel);
-      expect(gelesen.produktionen.first.folgeTag, morgen);
+      expect(gelesen.produktionen.first.abschnitt, 4);
 
       final v = await dienst.vorschau(gelesen);
       expect(
@@ -441,41 +479,73 @@ void main() {
       await dienst.uebernehmen(produktionen: v.produktionen, werte: const []);
 
       final h = (await db.select(db.productionHistory).get()).single;
+      expect(h.datum, heute);
       expect((h.kgRohware, h.kgFleischeinwaage, h.kgFertigware), (100, 60, 85));
-      expect(h.folgeDatum, morgen);
-      expect(
-        (h.folgeStartzeit, h.folgeEndzeit, h.folgeEndeVpk),
-        ('07:00', '08:30', '09:10'),
-      );
+      expect(abschnittZeitenNr(h, 4)?.bis, '09:10');
       expect(h.endeVpk, '08:40');
 
       final tasks = await db.select(db.productionTasks).get();
       final stand = await ErledigtService.stand(db, tasks);
       expect(tasks.every((t) => stand[t.id] == Erledigt.erfasst), isTrue);
 
-      // Erfasst: Im nächsten Paket steht der Folgeschritt nicht mehr.
+      // Erfasst: Im nächsten Paket steht der Abschnitt nicht mehr.
       final danach = await dienst.paketErstellen(
-        von: heute,
+        von: gestern,
         bis: morgen,
         jetzt: morgen,
       );
       expect(danach.produktionen.where((p) => p.folgeschritt), isEmpty);
     });
 
-    test('ohne Abschnitt 1: abgelehnt', () async {
-      final plan = await berechneSchrittPlan(
-        db: db,
-        productId: 'p1',
-        mengeKg: 85,
-        startTag: heute,
+    test('Nachtrag aus einer älteren App: Fertigware in die Erfassung',
+        () async {
+      final h = await erfasse(DateTime(2026, 12, 10));
+      final dienst = HandyErfassungDienst(db);
+      final paket = await dienst.paketErstellen(
+        von: heute,
+        bis: heute,
+        jetzt: heute,
       );
-      final wurzel = await erstelleTasksAusPlan(
-        db: db,
-        productId: 'p1',
-        schritte: plan.schritte,
-      );
+      final nachtrag = paket.produktionen.single;
+      expect(nachtrag.art, ErfassungsArt.fertigwareNachtragen);
+      expect((nachtrag.id, nachtrag.abschnitt), (h, 4));
+      expect(nachtrag.fertigwareFolgt, isFalse);
+
+      ErfassungsErgebnis ergebnis(double fertig) => ErfassungsErgebnis(
+            paketId: paket.id,
+            erstellt: heute,
+            produktionen: [
+              ErfassteProduktion(
+                produktionId: h,
+                artikelId: 'p1',
+                artikel: 'Bratwurst',
+                datum: DateTime(2026, 12, 10),
+                rohKg: 100,
+                fertigKg: fertig,
+                kuerzel: 'AB',
+                erfasstAm: heute,
+                nurFertigware: true,
+              ),
+            ],
+          );
+
+      final falsch = await dienst.vorschau(ergebnis(120));
+      expect(falsch.produktionen.single.stand, ProduktionStand.fehlerhaft);
+
+      final v = await dienst.vorschau(ergebnis(85));
+      expect(v.produktionen.single.stand, ProduktionStand.neu);
+      await dienst.uebernehmen(produktionen: v.produktionen, werte: const []);
+
+      final zeile = (await db.select(db.productionHistory).get()).single;
+      expect(zeile.kgFertigware, 85);
+      expect(zeile.notizen, 'Fertigware: erfasst von AB');
+      expect(await offeneFertigwareLaden(db, heute: heute), isEmpty);
+    });
+
+    test('ohne ersten erfassten Abschnitt: abgelehnt', () async {
+      final wurzel = await plane();
       final folgeId = (await (db.select(db.productionTasks)
-                ..where((t) => t.folgeschritt.equals(true)))
+                ..where((t) => t.abschnitt.equals(4)))
               .get())
           .first
           .id;
@@ -487,7 +557,7 @@ void main() {
             ErfassteProduktion(
               produktionId: folgeId,
               artikelId: 'p1',
-              artikel: 'Rouladen',
+              artikel: 'Bratwurst',
               datum: heute,
               rohKg: 100,
               fertigKg: 85,
@@ -496,68 +566,16 @@ void main() {
               erfasstAm: heute,
               folgeschritt: true,
               kettenId: wurzel,
+              abschnitt: 4,
             ),
           ],
         ),
       );
       expect(v.produktionen.single.stand, ProduktionStand.fehlerhaft);
-      expect(v.produktionen.single.hinweis, contains('Abschnitt 1'));
-    });
-  });
-
-  group('Board und Paket: zwei Schritte', () {
-    test('Kette geteilt, Folgeschritt wandert als Ganzes', () async {
-      final plan = await berechneSchrittPlan(
-        db: db,
-        productId: 'p1',
-        mengeKg: 85,
-        startTag: heute,
-      );
-      final wurzel = await erstelleTasksAusPlan(
-        db: db,
-        productId: 'p1',
-        schritte: plan.schritte,
-      );
-      expect(await kettenMitFolgeschritt(db, {'p1', 'p2'}), {wurzel});
-
-      final folge = await (db.select(db.productionTasks)
-            ..where((t) => t.folgeschritt.equals(true)))
-          .get();
-      expect(folge, hasLength(2));
-      final erster = folge.firstWhere((t) => t.abteilung == 'bratstrasse');
-      final karte = BoardTask(
-        id: erster.id,
-        productId: 'p1',
-        productName: 'Rouladen',
-        abteilung: Abteilung.bratstrasse,
-        datum: heute,
-        startZeit: null,
-        dauerMinuten: 60,
-        mengeKg: 85,
-        sortierung: 0,
-        status: 'geplant',
-        mitgliederIds: [erster.id],
-        kettenId: wurzel,
-        spurId: 'bratstrasse|',
-        folgeschritt: true,
-      );
-      final mit = await weitereFolgeschritte(db, karte);
-      expect([for (final t in mit) t.abteilung], ['verpackung']);
-    });
-
-    test('Schritte im Paket kennen ihren Abschnitt', () async {
-      final paket = await HandyErfassungDienst(db).paketErstellen(
-        von: heute,
-        bis: heute,
-        jetzt: heute,
-      );
-      final artikel = paket.artikel.firstWhere((a) => a.id == 'p1');
-      expect(
-        [for (final s in artikel.schritte) s.folgeschritt],
-        [false, false, true, true],
-      );
-      final gelesen = paket.artikel.firstWhere((a) => a.id == 'p2');
-      expect(gelesen.schritte.single.folgeschritt, isFalse);
+      expect(v.produktionen.single.hinweis, contains('ersten Teil'));
     });
   });
 }
+
+/// Die Platzhalter-Dauer der Planung (kPlatzhalterMinuten).
+const double kPlatzhalterMinutenFuerTest = 30;
