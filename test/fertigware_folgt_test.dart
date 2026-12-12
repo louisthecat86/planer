@@ -12,6 +12,7 @@ import 'package:produktion_planer/core/services/prozesskette_service.dart';
 import 'package:produktion_planer/features/erfassung/fertigware_offen.dart';
 import 'package:produktion_planer/features/erfassung/geplante_produktion.dart';
 import 'package:produktion_planer/features/handy_erfassung/handy_erfassung_dienst.dart';
+import 'package:produktion_planer/features/whiteboard/produktions_mengen.dart';
 import 'package:produktion_planer/features/whiteboard/whiteboard_provider.dart'
     show berechneSchrittPlan, erstelleTasksAusPlan, planBloecke;
 
@@ -244,6 +245,24 @@ void main() {
         ],
         ['s1 a1 erster', 's2,s3 a2 erster', 's4 a3 erster', 's5 a4 erster'],
       );
+    });
+
+    test('Teile an derselben Abteilung zählen die Rohware nicht doppelt',
+        () async {
+      await plane();
+      final alle = await db.select(db.productionTasks).get();
+      final abt = await prozessAbteilungen(db, 'p1');
+      expect(abt, ['kutterabteilung', 'bratstrasse', 'bratstrasse', 'verpackung']);
+      final braten = alle.firstWhere((t) => t.abschnitt == 2);
+      final schneiden = alle.firstWhere((t) => t.abschnitt == 3);
+      final kette = ProduktionsKette.aus(schneiden.id, alle, abt)!;
+      // Kein Stück eines auf Tage verteilten Auftrags.
+      expect([for (final t in kette.teileVon(schneiden)) t.id], [schneiden.id]);
+      expect(kette.rohKg, closeTo(braten.mengeKg, 1e-6));
+      // Speichern ohne Änderung lässt Braten und Schneiden, wie sie sind.
+      final neu = kette.neueMengen(rohKg: kette.rohKg, fertigKg: kette.fertigKg);
+      expect(neu.containsKey(braten.id), isFalse);
+      expect(neu.containsKey(schneiden.id), isFalse);
     });
 
     test('jeder Abschnitt rechnet mit seiner Grundlage', () async {

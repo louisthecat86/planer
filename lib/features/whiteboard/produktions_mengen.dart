@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import '../../core/constants/abteilungen.dart';
+import '../../core/constants/linien_ende.dart';
 import '../../core/database/database.dart';
 import '../../core/services/entwicklung_vorgabe.dart';
 import '../../core/utils/format.dart';
@@ -63,8 +64,11 @@ class ProduktionsKette {
       wurzel = eltern;
     }
 
-    // Je Abteilung eine Stufe mehr. Ein Kind derselben Abteilung ist ein
-    // auf Tage verteiltes Teil und teilt die Stufe.
+    // Je Abteilung eine Stufe mehr. Ein Kind derselben Abteilung und
+    // desselben Teils der Produktion ist ein auf Tage verteiltes Stück und
+    // teilt die Stufe. Ein anderer Teil an derselben Abteilung (Braten,
+    // später Schocken an der Bratstraße) ist eine eigene Stufe — sonst
+    // zählte seine Menge doppelt.
     final kinder = <String, List<ProductionTask>>{};
     for (final t in alle) {
       final p = t.parentTaskId;
@@ -78,7 +82,10 @@ class ProduktionsKette {
       final s = stufen[t.id]!;
       for (final k in kinder[t.id] ?? const <ProductionTask>[]) {
         if (stufen.containsKey(k.id)) continue;
-        final ks = k.abteilung == t.abteilung ? s : s + 1;
+        final ks =
+            k.abteilung == t.abteilung && k.abschnitt == t.abschnitt
+                ? s
+                : s + 1;
         stufen[k.id] = ks;
         abteilungJeStufe.putIfAbsent(ks, () => k.abteilung);
         offen.add(k);
@@ -236,7 +243,8 @@ class ProduktionsKette {
 }
 
 /// Die Abteilungen des Prozesses von [productId] in ihrer Reihenfolge —
-/// aufeinanderfolgende Schritte derselben Abteilung als eine, wie im Plan.
+/// aufeinanderfolgende Schritte derselben Abteilung als eine, wie im Plan;
+/// beginnt dazwischen ein neuer Teil der Produktion, zählt sie neu.
 Future<List<String>> prozessAbteilungen(
   AppDatabase db,
   String productId,
@@ -246,11 +254,16 @@ Future<List<String>> prozessAbteilungen(
         ..where((s) => s.deletedAt.isNull())
         ..orderBy([(s) => OrderingTerm.asc(s.reihenfolge)]))
       .get();
+  final teil = abschnittJeSchritt(schritte);
   final abteilungen = <String>[];
+  int? letzterTeil;
   for (final s in schritte) {
-    if (abteilungen.isEmpty || abteilungen.last != s.abteilung) {
+    if (abteilungen.isEmpty ||
+        abteilungen.last != s.abteilung ||
+        teil[s.id] != letzterTeil) {
       abteilungen.add(s.abteilung);
     }
+    letzterTeil = teil[s.id];
   }
   return abteilungen;
 }
