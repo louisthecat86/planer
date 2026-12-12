@@ -570,7 +570,7 @@ void main() {
         ),
       );
       expect(v.produktionen.single.stand, ProduktionStand.fehlerhaft);
-      expect(v.produktionen.single.hinweis, contains('ersten Teil'));
+      expect(v.produktionen.single.hinweis, contains('erste Teil'));
     });
   });
 }
