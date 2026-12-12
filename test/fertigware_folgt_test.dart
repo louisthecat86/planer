@@ -324,12 +324,10 @@ void main() {
 
       final zeile = (await db.select(db.productionHistory).get()).single;
       final z = abschnittZeitenNr(zeile, 4)!;
-      expect((z.tag, z.start, z.ende, z.bis), (
-        DateTime(2026, 12, 12),
-        '07:00',
-        '08:30',
-        '09:10',
-      ));
+      expect(
+        (z.tag, z.start, z.ende, z.bis),
+        (DateTime(2026, 12, 12), '07:00', '08:30', '09:10'),
+      );
       expect(zeile.verlustAnteil, closeTo(0.15, 1e-9));
     });
 
