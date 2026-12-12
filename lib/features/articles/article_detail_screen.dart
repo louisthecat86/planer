@@ -46,6 +46,8 @@ import '../../core/utils/sheet_utils.dart';
 import '../../core/constants/artikel_merkmale.dart';
 import '../prozessvorlagen/vorlage_waehlen.dart';
 import '../erfassung/einmess_bereich.dart';
+import '../erfassung/teile_ansicht.dart';
+import '../erfassung/teile_auswertung.dart';
 
 // Die Datei war mit 4.750 Zeilen zu groß, um sich darin zurechtzufinden.
 // Sie ist deshalb zerlegt: Provider und gemeinsame Helfer liegen in

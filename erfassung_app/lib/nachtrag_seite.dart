@@ -335,6 +335,47 @@ class _FolgeSeiteState extends State<FolgeSeite> with WidgetsBindingObserver {
                   ),
                 ],
               ),
+              // Gestartet, noch nicht fertig: wann es nach der Erfahrung
+              // dieses Teils fertig ist.
+              if (zeitAus(_start.text) != null &&
+                  zeitAus(_ende.text) == null) ...[
+                const SizedBox(height: 10),
+                Builder(
+                  builder: (context) {
+                    final p = widget.modell.stand.prognose(
+                      artikelId: _plan.artikelId,
+                      kg: _plan.rohKg,
+                      start: _start.text,
+                      teil: _abschnitt,
+                      bisText: _plan.linienEndeText,
+                    );
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          p.minuten == null
+                              ? Icons.help_outline
+                              : Icons.timer_outlined,
+                          size: 20,
+                          color: p.minuten == null
+                              ? f.onSurfaceVariant
+                              : Farben.von(context).warnung,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            p.text,
+                            key: const ValueKey('folge-prognose'),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: f.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ],
               const SizedBox(height: 12),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,

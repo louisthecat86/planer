@@ -15,6 +15,8 @@ import '../../core/utils/fehler_text.dart';
 import '../../core/utils/format.dart';
 import '../../core/utils/zeit.dart';
 import '../erfassung/einmess_bereich.dart';
+import '../erfassung/teile_ansicht.dart';
+import '../erfassung/teile_auswertung.dart';
 import '../whiteboard/whiteboard_provider.dart' show kLetzteProduktionen;
 import 'artikel_statistik_daten.dart';
 import 'statistik_daten.dart';
@@ -148,9 +150,42 @@ class _Inhalt extends StatelessWidget {
         ..._diagramme(context, s),
         const SizedBox(height: 12),
         _PlanIstBereich(stat: s),
+        _TeileStatistik(
+          productId: s.artikel.id,
+          von: sp.von,
+          bisExkl: sp.bisExkl,
+        ),
         const SizedBox(height: 12),
         _AuffaelligBereich(stat: s),
       ],
+    );
+  }
+}
+
+/// Die Teile der Produktion — nur bei Artikeln, die in Teilen laufen.
+class _TeileStatistik extends ConsumerWidget {
+  const _TeileStatistik({
+    required this.productId,
+    required this.von,
+    required this.bisExkl,
+  });
+
+  final String productId;
+  final DateTime von;
+  final DateTime bisExkl;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(teileAuswertungProvider(productId)).valueOrNull;
+    if (t == null || t.leer) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: TeileBereich(
+        auswertung: t,
+        ausfuehrlich: true,
+        von: von,
+        bisExkl: bisExkl,
+      ),
     );
   }
 }

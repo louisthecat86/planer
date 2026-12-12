@@ -260,6 +260,8 @@ class _ErfassenSeiteState extends State<ErfassenSeite>
         artikelId: _artikelId,
         kg: rechneAus(_roh.text) ?? plan?.rohKg,
         start: _start.text,
+        teil: plan?.abschnitt,
+        bisText: plan?.linienEndeText ?? 'Ende VPK',
       );
 
   /// Nach „Jetzt" am Start: wie lange es dauert, oder warum sich das nicht
@@ -272,6 +274,8 @@ class _ErfassenSeiteState extends State<ErfassenSeite>
       text: p.text,
       ermittelt: p.minuten != null,
       ende: p.ende,
+      bis: p.bis,
+      bisText: plan?.linienEndeText ?? 'Ende VPK',
     );
   }
 
@@ -511,11 +515,7 @@ class _ErfassenSeiteState extends State<ErfassenSeite>
                       ),
                       if (_artikelId.isNotEmpty)
                         _RohDauer(
-                          prognose: widget.modell.stand.prognose(
-                            artikelId: _artikelId,
-                            kg: rechneAus(_roh.text) ?? plan?.rohKg,
-                            start: _start.text,
-                          ),
+                          prognose: _prognose(plan),
                           ausPlan: rechneAus(_roh.text) == null &&
                               plan?.rohKg != null,
                           kgProStunde: widget.modell.stand.paket

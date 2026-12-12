@@ -114,28 +114,27 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
       artikel: e.artikel,
     );
     if (!mounted) return;
-    // Für weitere Abschnitte sagt die Erfahrung der Linie nichts.
-    if (e.plan?.folgeschritt ?? false) {
-      melde(
-        context,
-        'Teil ${e.plan?.abschnitt ?? 2} gestartet: ${e.artikel}',
-      );
-      return;
-    }
-    // Wie lange es nach der Erfahrung dauert — oder warum sich das nicht
-    // sagen lässt.
+    // Wie lange es nach der Erfahrung dauert — bei Teilen nach der
+    // Erfahrung dieses Teils — oder warum sich das nicht sagen lässt.
     final start = _modell.stand.entwuerfe[e.id]?.start;
     final p = _modell.stand.prognose(
       artikelId: e.artikelId,
       kg: e.rohKg,
       start: start,
+      teil: e.plan?.abschnitt,
+      bisText: e.plan?.linienEndeText ?? 'Ende VPK',
     );
+    final teil = e.plan?.folgeschritt ?? false
+        ? '${e.plan?.abschnittTitel} · '
+        : '';
     await prognoseZeigen(
       context,
-      titel: 'Gestartet um ${zeitAus(start) ?? uhrzeit(_jetzt())}',
+      titel: '${teil}Gestartet um ${zeitAus(start) ?? uhrzeit(_jetzt())}',
       text: p.text,
       ermittelt: p.minuten != null,
       ende: p.ende,
+      bis: p.bis,
+      bisText: e.plan?.linienEndeText ?? 'Ende VPK',
     );
   }
 
@@ -204,12 +203,13 @@ class _HeuteAnsichtState extends State<HeuteAnsicht> {
         Widget karte(HeuteEintrag e) => _ProduktionsKarte(
               eintrag: e,
               jetzt: jetzt,
-              prognose: e.status == ProduktionsStatus.laeuft &&
-                      !(e.plan?.folgeschritt ?? false)
+              prognose: e.status == ProduktionsStatus.laeuft
                   ? _modell.stand.prognose(
                       artikelId: e.artikelId,
                       kg: e.rohKg,
                       start: e.start,
+                      teil: e.plan?.abschnitt,
+                      bisText: e.plan?.linienEndeText ?? 'Ende VPK',
                     )
                   : null,
               onTap: () => _erfassen(e),
@@ -446,6 +446,7 @@ class _ProduktionsKarte extends StatelessWidget {
       final start = e.start!;
       final seit = dauerMinuten(start, uhrzeit(jetzt)) ?? 0;
       final bis = prognose?.ende;
+      final vpk = prognose?.bis;
       final seitZeile = Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -489,8 +490,12 @@ class _ProduktionsKarte extends StatelessWidget {
                 final aufgelegt? => 'aufgelegt bis $aufgelegt · VPK läuft',
                 _ => bis == null
                     ? 'Dauer unbekannt'
-                    : 'fertig gegen $bis · '
-                        '${dauerText(prognose!.minuten!)}',
+                    : vpk != null
+                        ? 'Ende Auflegen gegen $bis · '
+                            '${e.plan?.linienEndeText ?? 'Ende VPK'} '
+                            'gegen $vpk'
+                        : 'fertig gegen $bis · '
+                            '${dauerText(prognose!.minuten!)}',
               },
               key: ValueKey('prognose-${e.id}'),
               style: theme.textTheme.bodySmall?.copyWith(

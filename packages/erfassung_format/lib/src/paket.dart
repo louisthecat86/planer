@@ -483,9 +483,23 @@ class PaketErfahrung {
     required this.mengeKg,
     required this.minuten,
     required this.anzahl,
+    this.teile = const [],
   });
 
   final String artikelId;
+
+  /// Bei einer Produktion in Teilen: die Erfahrung je in der App
+  /// erfasstem Teil. Ältere Apps übergehen sie.
+  final List<PaketTeilErfahrung> teile;
+
+  /// Die Erfahrung für Teil [nummer] — null ohne.
+  PaketTeilErfahrung? teil(int? nummer) {
+    if (nummer == null) return null;
+    for (final t in teile) {
+      if (t.nummer == nummer) return t;
+    }
+    return null;
+  }
 
   /// Ø Rohware je Produktion in kg.
   final double mengeKg;
@@ -507,6 +521,7 @@ class PaketErfahrung {
         'mengeKg': mengeKg,
         'minuten': minuten,
         'anzahl': anzahl,
+        if (teile.isNotEmpty) 'teile': [for (final t in teile) t.toJson()],
       };
 
   static PaketErfahrung ausJson(JsonObjekt j) {
@@ -515,6 +530,52 @@ class PaketErfahrung {
       artikelId: jsonText(j, 'artikelId', wo),
       mengeKg: jsonZahl(j, 'mengeKg', wo),
       minuten: jsonZahl(j, 'minuten', wo),
+      anzahl: jsonGanzOder(j, 'anzahl') ?? 1,
+      teile: [
+        for (final t in jsonListe(j, 'teile', wo))
+          PaketTeilErfahrung.ausJson(t),
+      ],
+    );
+  }
+}
+
+/// Die Erfahrung für einen Teil einer Produktion: Ø Leistung beim
+/// Auflegen und Ø Zeit danach bis Ende Teil n bzw. Ende VPK.
+class PaketTeilErfahrung {
+  const PaketTeilErfahrung({
+    required this.nummer,
+    required this.kgProStunde,
+    this.nachlaufMinuten,
+    this.anzahl = 1,
+  });
+
+  final int nummer;
+
+  /// Ø kg Rohware je Stunde Auflegen.
+  final double kgProStunde;
+
+  /// Ø Ende Auflegen bis Ende Teil n bzw. Ende VPK — null ohne.
+  final double? nachlaufMinuten;
+
+  /// Aus so vielen Produktionen stammt der Schnitt.
+  final int anzahl;
+
+  /// Minuten Auflegen für [kg] Rohware.
+  double minutenFuer(double kg) => kg / kgProStunde * 60;
+
+  JsonObjekt toJson() => {
+        'nummer': nummer,
+        'kgProStunde': kgProStunde,
+        if (nachlaufMinuten != null) 'nachlaufMinuten': nachlaufMinuten,
+        'anzahl': anzahl,
+      };
+
+  static PaketTeilErfahrung ausJson(JsonObjekt j) {
+    const wo = 'einer Erfahrung je Teil';
+    return PaketTeilErfahrung(
+      nummer: jsonGanzOder(j, 'nummer') ?? 0,
+      kgProStunde: jsonZahl(j, 'kgProStunde', wo),
+      nachlaufMinuten: jsonZahlOder(j, 'nachlaufMinuten'),
       anzahl: jsonGanzOder(j, 'anzahl') ?? 1,
     );
   }

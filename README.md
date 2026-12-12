@@ -805,6 +805,17 @@ erfassen". Den Aufträgen wird ihr Teil beim Einplanen mitgegeben; schon
 geplante bleiben, wie sie sind — nach einer Änderung an der Kette neu
 einplanen.
 
+**Auswertung:** Im Artikel unter „Produktion" und in der
+Artikelstatistik zeigt der Bereich „Teile der Produktion" je Teil die
+Ø Leistung (kg Rohware je Stunde Auflegen), Ø Auflegen und Ø Zeit danach
+(bis Ende des Teils bzw. Ende VPK), dazu Ø Durchlaufzeit (erster Start bis
+Ende VPK), die Zeit an den Anlagen und die Wartezeit zwischen den Teilen;
+die Artikelstatistik zusätzlich Plan gegen Ist je Teil und den Verlauf der
+Produktionen. In „Vergangene Produktionen" klappt die Marke „2 Teile ✓"
+bzw. „Teil 4 offen" die Teile einer Produktion auf. Das Paket trägt die
+Erfahrung je Teil mit; die App sagt beim Start eines Teils „Ende Auflegen
+gegen …" und „Ende VPK gegen …" (bzw. „Ende Teil n").
+
 Am Handy ist jeder 📱-Teil eine eigene Karte am Tag, an dem er im Board
 steht („Teil 4 · Schocken"), mit seinem Formular; „Maschineneinstellungen"
 zeigt nur die Anlagen dieses Teils (mit „Alle" die ganze Kette). Intern

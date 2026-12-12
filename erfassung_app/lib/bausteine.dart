@@ -373,6 +373,8 @@ Future<void> prognoseZeigen(
   required String text,
   required bool ermittelt,
   String? ende,
+  String? bis,
+  String bisText = 'Ende VPK',
 }) {
   return showDialog<void>(
     context: context,
@@ -393,14 +395,32 @@ Future<void> prognoseZeigen(
           children: [
             if (ende != null) ...[
               Text(
-                'fertig gegen',
+                bis == null ? 'fertig gegen' : 'Ende Auflegen gegen',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: f.onSurfaceVariant,
                 ),
               ),
               Text(
                 ende,
+                key: const ValueKey('prognose-ende'),
                 style: theme.textTheme.displaySmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: farben.warnung,
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
+            if (bis != null) ...[
+              Text(
+                '$bisText gegen',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: f.onSurfaceVariant,
+                ),
+              ),
+              Text(
+                bis,
+                key: const ValueKey('prognose-bis'),
+                style: theme.textTheme.headlineMedium?.copyWith(
                   fontWeight: FontWeight.w800,
                   color: farben.warnung,
                 ),

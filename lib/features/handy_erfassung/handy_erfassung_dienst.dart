@@ -18,6 +18,7 @@ import '../../core/utils/krypto.dart';
 import '../entwicklung/daten/dateien.dart';
 import '../erfassung/fertigware_offen.dart';
 import '../erfassung/geplante_produktion.dart';
+import '../erfassung/teile_auswertung.dart' show teileAuswertenAus;
 import '../whiteboard/whiteboard_provider.dart' show leistungAusProduktionen;
 
 // Die Handy-Erfassung im Planer: das Paket fürs Handy schreiben und das
@@ -764,17 +765,42 @@ class HandyErfassungDienst {
         .get()) {
       (jeArtikel[h.productId] ??= []).add(h);
     }
-    return [
-      for (final MapEntry(key: id, value: liste) in jeArtikel.entries)
-        if (leistungAusProduktionen(liste) case final l?)
-          if (l.mengeKg > 0 && l.minuten > 0)
-            PaketErfahrung(
-              artikelId: id,
-              mengeKg: l.mengeKg,
-              minuten: l.minuten,
-              anzahl: l.anzahl,
-            ),
-    ];
+    // Artikel in Teilen: die Erfahrung je in der App erfasstem Teil —
+    // für die Prognose auch beim zweiten Teil.
+    final abschnitte = await abschnitteAllerArtikel(_db);
+    List<PaketTeilErfahrung> teile(String id, List<ProductionHistoryData> l) {
+      final a = abschnitte[id];
+      if (a == null || a.length < 2) return const [];
+      return [
+        for (final t in teileAuswertenAus(rows: l, abschnitte: a).teile)
+          if (t.abschnitt.erfassen)
+            if (t.kgProStunde case final k? when k > 0)
+              PaketTeilErfahrung(
+                nummer: t.abschnitt.nummer,
+                kgProStunde: k,
+                nachlaufMinuten: t.nachlaufMinuten,
+                anzahl: t.messungen,
+              ),
+      ];
+    }
+
+    final ergebnis = <PaketErfahrung>[];
+    for (final MapEntry(key: id, value: liste) in jeArtikel.entries) {
+      final l = leistungAusProduktionen(liste);
+      final mit = l != null && l.mengeKg > 0 && l.minuten > 0 ? l : null;
+      final t = teile(id, liste);
+      if (mit == null && t.isEmpty) continue;
+      ergebnis.add(
+        PaketErfahrung(
+          artikelId: id,
+          mengeKg: mit?.mengeKg ?? 0,
+          minuten: mit?.minuten ?? 0,
+          anzahl: mit?.anzahl ?? 0,
+          teile: t,
+        ),
+      );
+    }
+    return ergebnis;
   }
 
   /// Was zum Zusammenstellen der Felder gebraucht wird: Maschinen,

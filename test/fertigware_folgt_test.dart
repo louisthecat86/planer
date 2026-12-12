@@ -512,6 +512,14 @@ void main() {
         jetzt: morgen,
       );
       expect(danach.produktionen.where((p) => p.folgeschritt), isEmpty);
+      // Die Erfahrung je Teil — für die Prognose am Handy: Teil 2 hat
+      // 100 kg in 2 h aufgelegt, Teil 4 in 1:30 h, beide 40 min danach.
+      final erfahrung = danach.erfahrungFuer('p1')!;
+      expect(erfahrung.teil(2)!.kgProStunde, closeTo(50, 1e-9));
+      expect(erfahrung.teil(2)!.nachlaufMinuten, closeTo(40, 1e-9));
+      expect(erfahrung.teil(4)!.kgProStunde, closeTo(100 / 1.5, 1e-9));
+      expect(erfahrung.teil(4)!.nachlaufMinuten, closeTo(40, 1e-9));
+      expect(erfahrung.teil(3), isNull);
     });
 
     test('Nachtrag aus einer älteren App: Fertigware in die Erfassung',

@@ -112,9 +112,27 @@ typedef HeuteUebersicht = ({
 });
 
 /// Was die Erfahrung über die Dauer einer Produktion sagt: [minuten] und
-/// [ende] nur, wenn sie sich ermitteln lassen; [text] sagt es in Worten —
-/// auch, warum nicht.
-typedef Prognose = ({double? minuten, String? ende, String text});
+/// [ende] (Ende Auflegen) nur, wenn sie sich ermitteln lassen; [bis] —
+/// bei Teilen — das Ende des Teils bzw. Ende VPK; [text] sagt es in
+/// Worten, auch, warum nicht.
+typedef Prognose = ({
+  double? minuten,
+  String? ende,
+  String? bis,
+  String text,
+});
+
+/// [start] („HH:MM") plus [minuten] — über Mitternacht weiter.
+String? _plus(String? start, double minuten) {
+  final ab = zeitAus(start);
+  if (ab == null) return null;
+  final teile = ab.split(':');
+  final summe =
+      int.parse(teile[0]) * 60 + int.parse(teile[1]) + minuten.round();
+  final m = summe % (24 * 60);
+  return '${(m ~/ 60).toString().padLeft(2, '0')}:'
+      '${(m % 60).toString().padLeft(2, '0')}';
+}
 
 /// „3:40 h".
 String _dauer(double minuten) {
@@ -622,16 +640,38 @@ class Erfassungsstand {
   /// bisherigen Produktionen dauert — und, mit [start], wann sie fertig
   /// ist. Ohne erfasste Produktionen des Artikels oder ohne Menge sagt der
   /// Text, warum sich keine Dauer ermitteln lässt.
+  ///
+  /// Mit [teil] (eine Produktion in Teilen): nach der Erfahrung dieses
+  /// Teils — Ende Auflegen und Ende des Teils bzw. Ende VPK.
   Prognose prognose({
     required String artikelId,
     required double? kg,
     String? start,
+    int? teil,
+    String bisText = 'Ende VPK',
   }) {
     final e = paket?.erfahrungFuer(artikelId);
+    final t = e?.teil(teil);
+    if (t != null) return _teilPrognose(t, kg, start, teil!, bisText);
+    if (teil != null && e != null && e.teile.isNotEmpty) {
+      // Ein weiterer Teil ohne eigene Erfahrung: Die Linie sagt über ihn
+      // nichts.
+      final erster = e.teile.first.nummer;
+      if (teil != erster) {
+        return (
+          minuten: null,
+          ende: null,
+          bis: null,
+          text: 'Keine Dauer ermittelbar — für Teil $teil ist noch keine '
+              'Zeit erfasst.',
+        );
+      }
+    }
     if (e == null || e.mengeKg <= 0 || e.minuten <= 0) {
       return (
         minuten: null,
         ende: null,
+        bis: null,
         text: 'Keine Dauer ermittelbar — für diesen Artikel ist noch keine '
             'Produktion mit Menge und Zeit erfasst.',
       );
@@ -645,27 +685,66 @@ class Erfassungsstand {
       return (
         minuten: null,
         ende: null,
+        bis: null,
         text: 'Keine Dauer ermittelbar — es ist keine Rohware geplant oder '
             'eingetragen. Bisher $leistung.',
       );
     }
     final minuten = e.minutenFuer(kg);
-    String? ende;
-    final ab = zeitAus(start);
-    if (ab != null) {
-      final teile = ab.split(':');
-      final summe =
-          int.parse(teile[0]) * 60 + int.parse(teile[1]) + minuten.round();
-      final m = summe % (24 * 60);
-      ende = '${(m ~/ 60).toString().padLeft(2, '0')}:'
-          '${(m % 60).toString().padLeft(2, '0')}';
-    }
+    final ende = _plus(start, minuten);
     return (
       minuten: minuten,
       ende: ende,
+      bis: null,
       text: 'Voraussichtlich ${_dauer(minuten)} für ${zahlText(kg)} kg '
           'Rohware${ende == null ? '' : ' — fertig gegen $ende'}. '
           'Erfahrung: $leistung.',
+    );
+  }
+
+  /// Die Prognose eines Teils: Auflegen nach seiner Ø Leistung, danach
+  /// seine Ø Zeit bis zum Ende ([bisText]).
+  Prognose _teilPrognose(
+    PaketTeilErfahrung t,
+    double? kg,
+    String? start,
+    int teil,
+    String bisText,
+  ) {
+    final herkunft = t.anzahl == 1
+        ? 'der letzten Produktion'
+        : 'den letzten ${t.anzahl} Produktionen';
+    final leistung = 'Teil $teil: Ø ${zahlText(t.kgProStunde, nachkomma: 0)} '
+        'kg/h aus $herkunft';
+    if (kg == null || !kg.isFinite || kg <= 0) {
+      return (
+        minuten: null,
+        ende: null,
+        bis: null,
+        text: 'Keine Dauer ermittelbar — es ist keine Rohware geplant. '
+            'Bisher $leistung.',
+      );
+    }
+    final minuten = t.minutenFuer(kg);
+    final ende = _plus(start, minuten);
+    final nachlauf = t.nachlaufMinuten;
+    final bis = nachlauf == null || ende == null
+        ? null
+        : _plus(ende, nachlauf);
+    return (
+      minuten: minuten,
+      ende: ende,
+      bis: bis,
+      text: [
+        'Voraussichtlich ${_dauer(minuten)} Auflegen für ${zahlText(kg)} kg '
+            'Rohware',
+        if (ende != null) ' — Ende Auflegen gegen $ende',
+        if (bis != null) ', $bisText gegen $bis',
+        '. ',
+        if (nachlauf != null)
+          'Danach Ø ${_dauer(nachlauf)} bis $bisText. ',
+        'Erfahrung: $leistung.',
+      ].join(),
     );
   }
 

@@ -13,6 +13,7 @@ class _ProductionTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final histAsync = ref.watch(productionHistoryProvider(productId));
     final einmessung = ref.watch(einmessStandProvider(productId)).valueOrNull;
+    final teile = ref.watch(teileAuswertungProvider(productId)).valueOrNull;
 
     return histAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -38,6 +39,12 @@ class _ProductionTab extends ConsumerWidget {
               const <ProductStep>[],
         );
         final abschnitte = alle.length > 1 ? alle : const <Abschnitt>[];
+        // Je Erfassung ihre Teile — zum Aufklappen in der Liste.
+        final teileJeId = {
+          for (final p in teile?.produktionen ?? const <ProduktionTeile>[])
+            p.eintrag.id: p,
+        };
+        final ersterTeil = ersterErfassterAbschnitt(abschnitte);
 
         Future<void> bearbeiten(ProductionHistoryData r) async {
           final geaendert = await ProductionEntryDialog.show(
@@ -53,8 +60,17 @@ class _ProductionTab extends ConsumerWidget {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            _KennzahlenCard(rows: rows),
+            _KennzahlenCard(
+              rows: rows,
+              leistungLabel: ersterTeil == null
+                  ? 'Ø Leistung roh'
+                  : 'Ø Leistung ${teilTitel(abschnitte[ersterTeil - 1])}',
+            ),
             const SizedBox(height: 12),
+            if (teile != null && !teile.leer) ...[
+              TeileBereich(auswertung: teile),
+              const SizedBox(height: 12),
+            ],
             if (einmessung != null) ...[
               EinmessBereich(
                 stand: einmessung,
@@ -81,6 +97,7 @@ class _ProductionTab extends ConsumerWidget {
                         _HistorieZeile(
                           eintrag: rows[i],
                           abschnitte: abschnitte,
+                          teile: teileJeId[rows[i].id],
                           breit: breit,
                           letzte: i == rows.length - 1,
                           onTap: () => bearbeiten(rows[i]),
@@ -101,10 +118,16 @@ class _ProductionTab extends ConsumerWidget {
 /// Ø der letzten [kLetzteProduktionen] — genau die Zahlen, mit denen die
 /// Planung rechnet.
 class _KennzahlenCard extends StatelessWidget {
-  const _KennzahlenCard({required this.rows});
+  const _KennzahlenCard({
+    required this.rows,
+    this.leistungLabel = 'Ø Leistung roh',
+  });
 
   /// Neueste zuerst (siehe [productionHistoryProvider]).
   final List<ProductionHistoryData> rows;
+
+  /// Bei Teilen: die Leistung ist die des ersten erfassten Teils.
+  final String leistungLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -175,7 +198,7 @@ class _KennzahlenCard extends StatelessWidget {
                 Kennzahl(
                   wert: '${fmtKg(leistung.kgProStunde.roundToDouble())} '
                       'kg/h',
-                  label: 'Ø Leistung roh',
+                  label: leistungLabel,
                   gross: true,
                 ),
             ],
@@ -280,19 +303,23 @@ class _HistorieKopf extends StatelessWidget {
 
 /// Eine vergangene Produktion als Tabellenzeile. Antippen öffnet sie zum
 /// Bearbeiten.
-class _HistorieZeile extends StatelessWidget {
+class _HistorieZeile extends StatefulWidget {
   const _HistorieZeile({
     required this.eintrag,
     required this.abschnitte,
     required this.breit,
     required this.letzte,
     required this.onTap,
+    this.teile,
   });
 
   final ProductionHistoryData eintrag;
 
   /// Die Abschnitte des Artikels — leer ohne Zwischenabschluss.
   final List<Abschnitt> abschnitte;
+
+  /// Die Teile dieser Produktion — null ohne Teile.
+  final ProduktionTeile? teile;
 
   /// Breite Tabelle mit allen Spalten — sonst zweizeilig.
   final bool breit;
@@ -302,10 +329,20 @@ class _HistorieZeile extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_HistorieZeile> createState() => _HistorieZeileState();
+}
+
+class _HistorieZeileState extends State<_HistorieZeile> {
+  /// Die Teile aufgeklappt?
+  bool _offen = false;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final grau = theme.colorScheme.onSurfaceVariant;
-    final e = eintrag;
+    final e = widget.eintrag;
+    final abschnitte = widget.abschnitte;
+    final breit = widget.breit;
 
     // Garverlust: gespeicherten Anteil bevorzugen, sonst aus Roh/Fertig.
     var verlust = e.verlustAnteil;
@@ -335,21 +372,26 @@ class _HistorieZeile extends StatelessWidget {
     final teilabgeschlossen = mitFolge &&
         e.quelle != kQuelleNurZeiten &&
         !produktionFertig(e, abschnitte);
-    final folgeText = !mitFolge
-        ? ''
-        : [
-            for (final z in abschnittZeitenVon(e))
-              [
-                'Teil ${z.nummer}',
-                if (z.tag case final d?) fmtDatum(d),
-                if (z.start case final a?)
-                  z.ende == null ? a : '$a – ${z.ende}',
-                if (z.bis case final v?)
-                  z.nummer == letzterErfassterAbschnitt(abschnitte)
-                      ? 'VPK $v'
-                      : 'bis $v',
-              ].join(' '),
-          ].join(' · ');
+    // Mit Teilen: wie viele erfasst sind — antippen klappt sie auf.
+    final pt = widget.teile;
+    final erfassteTeile = [
+      for (final a in abschnitte)
+        if (a.erfassen) a,
+    ];
+    final String? teileText;
+    if (!mitFolge || pt == null || e.quelle == kQuelleNurZeiten) {
+      teileText = null;
+    } else if (pt.fertig) {
+      teileText = '${erfassteTeile.length} Teile ✓';
+    } else {
+      final fehlt = [
+        for (final a in erfassteTeile)
+          if (pt.teil(a.nummer) == null) a.nummer,
+      ];
+      teileText = fehlt.isEmpty
+          ? '${pt.teile.length}/${erfassteTeile.length} Teile'
+          : 'Teil ${fehlt.join(', ')} offen';
+    }
 
     final stil = theme.textTheme.bodyMedium;
     final zahlen = stil?.copyWith(fontFeatures: _histZiffern);
@@ -376,18 +418,17 @@ class _HistorieZeile extends StatelessWidget {
       children: [
         if (ausApp)
           const StatusMarke('in App erfasst', art: StatusArt.ok),
-        if (teilabgeschlossen)
-          const StatusMarke(
-            'teilabgeschlossen',
-            art: StatusArt.info,
-            icon: Icons.subdirectory_arrow_right,
-            hinweis: 'Ein Teil fehlt noch — erst mit der Fertigware '
-                'zählt die Ausbeute.',
-          ),
-        if (folgeText.isNotEmpty)
-          Text(
-            folgeText,
-            style: theme.textTheme.bodySmall?.copyWith(color: grau),
+        if (teileText != null)
+          StatusMarke(
+            '$teileText ${_offen ? '▴' : '▾'}',
+            key: ValueKey('historie-teile-${e.id}'),
+            art: teilabgeschlossen ? StatusArt.info : StatusArt.ok,
+            icon: Icons.account_tree_outlined,
+            hinweis: teilabgeschlossen
+                ? 'Ein Teil fehlt noch — erst mit der Fertigware zählt die '
+                    'Ausbeute. Antippen: Teile zeigen.'
+                : 'Antippen: die Teile dieser Produktion zeigen.',
+            onTap: () => setState(() => _offen = !_offen),
           ),
         if (notiz.isNotEmpty)
           Text(
@@ -471,18 +512,28 @@ class _HistorieZeile extends StatelessWidget {
     // das nächste Material.
     return Material(
       color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-          decoration: BoxDecoration(
-            border: letzte
-                ? null
-                : Border(
-                    bottom: BorderSide(color: theme.colorScheme.outlineVariant),
-                  ),
-          ),
-          child: inhalt,
+      child: Container(
+        decoration: BoxDecoration(
+          border: widget.letzte
+              ? null
+              : Border(
+                  bottom: BorderSide(color: theme.colorScheme.outlineVariant),
+                ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            InkWell(
+              onTap: widget.onTap,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                child: inhalt,
+              ),
+            ),
+            if (_offen && pt != null)
+              TeileDerProduktion(produktion: pt, abschnitte: abschnitte),
+          ],
         ),
       ),
     );

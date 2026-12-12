@@ -767,6 +767,45 @@ void main() {
       expect(ohneKg.text, contains('Ø 250 kg/h'));
     });
 
+    test('je Teil: Ende Auflegen und Ende VPK', () {
+      final j = jsonDecode(beispielPaket(id: 'paket-teile').alsText())
+          as Map<String, dynamic>;
+      ((j['erfahrungen'] as List).first as Map<String, dynamic>)['teile'] = [
+        {'nummer': 2, 'kgProStunde': 2000, 'nachlaufMinuten': 30, 'anzahl': 3},
+        {'nummer': 4, 'kgProStunde': 1000, 'nachlaufMinuten': 45},
+      ];
+      final paket = ErfassungsPaket.ausText(jsonEncode(j));
+      expect(paket.erfahrungFuer('a1')!.teil(4)!.anzahl, 1);
+      s.paketOeffnen(paket);
+
+      final p = s.prognose(
+        artikelId: 'a1',
+        kg: 2000,
+        start: '14:30',
+        teil: 4,
+      );
+      expect((p.minuten, p.ende, p.bis), (120.0, '16:30', '17:15'));
+      expect(p.text, contains('Ende Auflegen gegen 16:30'));
+      expect(p.text, contains('Ende VPK gegen 17:15'));
+
+      final zwei = s.prognose(
+        artikelId: 'a1',
+        kg: 2000,
+        start: '06:00',
+        teil: 2,
+        bisText: 'Ende Teil 2',
+      );
+      expect((zwei.ende, zwei.bis), ('07:00', '07:30'));
+      expect(zwei.text, contains('Ende Teil 2 gegen 07:30'));
+
+      // Ein Teil ohne eigene Erfahrung: keine Dauer.
+      final drei = s.prognose(artikelId: 'a1', kg: 2000, teil: 3);
+      expect(drei.minuten, isNull);
+      expect(drei.text, contains('Teil 3'));
+      // Ohne Teil: wie bisher.
+      expect(s.prognose(artikelId: 'a1', kg: 1000).bis, isNull);
+    });
+
     test('ein Paket aus einem älteren Planer kennt keine Erfahrung', () {
       final alt = ErfassungsPaket.ausText(
         jsonEncode(
